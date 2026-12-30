@@ -1,0 +1,6 @@
+{
+  "name": "Uganda CBC AI",
+  "description": "Intelligent teaching, mathematics tutoring, lesson planning, and assessment platform aligned to Uganda's National Curriculum Development Centre (NCDC) Competence-Based Curriculum.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

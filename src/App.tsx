@@ -1,0 +1,466 @@
+import { useEffect, useState } from 'react';
+import {
+  Home,
+  GraduationCap,
+  ClipboardList,
+  Calculator,
+  PenTool,
+  Compass,
+  Layers,
+  CheckSquare,
+  BarChart3,
+  BookOpen,
+  Settings,
+  Shield,
+  Menu,
+  X,
+  Moon,
+  Sun,
+  Award,
+  Library,
+  Timer,
+  CalendarClock,
+  Presentation,
+  WifiOff,
+} from 'lucide-react';
+import { AuthProvider, useAuth } from './lib/authContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { saveFlashcard, saveMistakeEntry } from './lib/db';
+import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
+import { HomePage, type PageKey } from './pages/HomePage';
+import { TutorPage } from './pages/TutorPage';
+import { TeacherPage } from './pages/TeacherPage';
+import { AnsweringCoachPage } from './pages/AnsweringCoachPage';
+import { UnebMasterPage, type UnebMasterSeed } from './pages/UnebMasterPage';
+import { QuestionBankPage } from './pages/QuestionBankPage';
+import { ExamSimulatorPage } from './pages/ExamSimulatorPage';
+import { StudyHubPage, type StudyHubTab } from './pages/StudyHubPage';
+import { TeachingBoardPage } from './pages/TeachingBoardPage';
+import { CbcLearningPage } from './pages/CbcLearningPage';
+import { QuestionsPage } from './pages/QuestionsPage';
+import { AssessmentsPage } from './pages/AssessmentsPage';
+import { ProgressPage } from './pages/ProgressPage';
+import { ResourcesPage } from './pages/ResourcesPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { AdminPage } from './pages/AdminPage';
+
+const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
+  { key: 'home', label: 'Home', icon: Home },
+  { key: 'uneb-master', label: 'UNEB Exam Master', icon: Award },
+  { key: 'question-bank', label: 'Question Bank', icon: Library },
+  { key: 'exam-simulator', label: 'Exam Simulator', icon: Timer },
+  { key: 'study-hub', label: 'Study Hub & Coach', icon: CalendarClock },
+  { key: 'teaching-board', label: 'Board, Projects & AoI', icon: Presentation },
+  { key: 'student-ai', label: 'Student AI', icon: GraduationCap },
+  { key: 'math-tutor', label: 'Mathematics Tutor', icon: Calculator },
+  { key: 'answering-coach', label: 'Answering Coach', icon: PenTool },
+  { key: 'teacher-ai', label: 'Teacher AI', icon: ClipboardList },
+  { key: 'cbc-learning', label: 'CBC Learning', icon: Compass },
+  { key: 'practice-questions', label: 'Practice Questions', icon: Layers },
+  { key: 'assessments', label: 'Assessments', icon: CheckSquare },
+  { key: 'my-progress', label: 'My Progress', icon: BarChart3 },
+  { key: 'resources', label: 'Resources', icon: BookOpen },
+  { key: 'profile', label: 'Profile and Settings', icon: Settings },
+];
+
+function AppShell() {
+  const { user, profile, isAdmin, signingIn, authError, clearAuthError, signInWithGoogle } = useAuth();
+  const [page, setPage] = useState<PageKey>('home');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ug_cbc_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const [tutorSeed, setTutorSeed] = useState<{
+    classLevel: string;
+    subject: string;
+    topic: string;
+    mode?: string;
+  } | null>(null);
+
+  const [attemptSeed, setAttemptSeed] = useState<{
+    classLevel: string;
+    subject: string;
+    topic: string;
+    questionText: string;
+    expectedGuide: string;
+    maxScore: number;
+  } | null>(null);
+
+  const [answeringSeed, setAnsweringSeed] = useState<{
+    subject?: string;
+    classLevel?: string;
+    topic?: string;
+    question?: string;
+  } | null>(null);
+
+  const [unebSeed, setUnebSeed] = useState<UnebMasterSeed | null>(null);
+  const [studyHubTab, setStudyHubTab] = useState<StudyHubTab>('coach');
+  const { online, pendingOps } = useOnlineStatus();
+
+  // Flush queued offline mistakes & flashcards back to Firestore when back online
+  useEffect(() => {
+    if (!online || !user) return;
+    let active = true;
+    async function flushQueue() {
+      const queue = readOffline<OfflineSyncOp[]>('sync_queue', []);
+      if (queue.length === 0) return;
+      const remaining: OfflineSyncOp[] = [];
+      for (const op of queue) {
+        if (!active) return;
+        // Only sync operations belonging to this signed-in account (prevent cross-user leak on shared devices)
+        if (op.ownerUid && op.ownerUid !== user!.uid) {
+          remaining.push(op);
+          continue;
+        }
+        try {
+          if (op.kind === 'save_mistake') {
+            await saveMistakeEntry(user!.uid, op.payload as Parameters<typeof saveMistakeEntry>[1]);
+          } else if (op.kind === 'save_flashcard') {
+            await saveFlashcard(user!.uid, op.payload as Parameters<typeof saveFlashcard>[1]);
+          }
+        } catch {
+          remaining.push(op);
+        }
+      }
+      writeOffline('sync_queue', remaining);
+    }
+    void flushQueue();
+    return () => {
+      active = false;
+    };
+  }, [online, user]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('ug_cbc_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage failures
+    }
+  }, [darkMode]);
+
+  function navigate(
+    target: PageKey,
+    seed?: { classLevel: string; subject: string; topic: string; mode?: string }
+  ) {
+    if (seed) setTutorSeed(seed);
+    setPage(target);
+    setDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const navItems = isAdmin
+    ? [...NAV_ITEMS, { key: 'admin' as PageKey, label: 'Admin Console', icon: Shield }]
+    : NAV_ITEMS;
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0b1d36] text-slate-100 border-r border-white/10">
+        <div className="px-5 h-16 flex items-center border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => navigate('home')}
+            className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            Uganda CBC AI
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = page === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.key)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#0d6a45] text-white'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-white/10 space-y-3">
+          <button
+            type="button"
+            onClick={() => setDarkMode((v) => !v)}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+          >
+            <span>{darkMode ? 'Light theme' : 'Dark theme'}</span>
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => navigate('profile')}
+              className="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 transition-colors"
+            >
+              <p className="text-xs font-semibold text-white truncate">
+                {profile?.displayName || user.displayName || 'Account'}
+              </p>
+              <p className="text-[11px] text-slate-300 truncate">
+                {profile?.classLevel || 'S1'} · {isAdmin ? 'Admin' : profile?.role || 'student'}
+              </p>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={() => void signInWithGoogle()}
+              className="w-full px-3 py-2 rounded-lg bg-[#128557] hover:bg-[#0d6a45] disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+            >
+              {signingIn ? 'Signing in...' : 'Sign in with Google'}
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile Drawer Overlay */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/60"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-[#0b1d36] text-slate-100 flex flex-col h-full">
+            <div className="px-5 h-14 flex items-center justify-between border-b border-white/10">
+              <span className="text-base font-bold text-white whitespace-nowrap shrink-0">
+                Uganda CBC AI
+              </span>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close navigation"
+                className="p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = page === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => navigate(item.key)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                      active ? 'bg-[#0d6a45] text-white' : 'text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-4 border-t border-white/10 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setDarkMode((v) => !v)}
+                className="inline-flex items-center gap-2 text-xs text-slate-300"
+              >
+                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
+              </button>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    void signInWithGoogle();
+                  }}
+                  className="text-xs font-semibold text-emerald-300"
+                >
+                  Sign in
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+        {/* Compact Mobile Top Header (<= 56px tall) */}
+        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 flex items-center justify-between gap-4 bg-[#0b1d36] text-white border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open menu"
+            className="p-2 -ml-2 text-slate-200 hover:text-white"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('home')}
+            className="text-base font-bold tracking-tight whitespace-nowrap shrink-0"
+          >
+            Uganda CBC AI
+          </button>
+          <button
+            type="button"
+            onClick={() => setDarkMode((v) => !v)}
+            aria-label="Toggle theme"
+            className="p-2 -mr-2 text-slate-200 hover:text-white"
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </header>
+
+        <main className="flex-1 min-w-0">
+          {authError && (
+            <div
+              role="alert"
+              className="bg-amber-50 dark:bg-amber-950/70 border-b border-amber-300 dark:border-amber-800 px-4 py-2 text-xs text-amber-950 dark:text-amber-100 flex items-center justify-between gap-3"
+            >
+              <span className="max-w-4xl mx-auto">{authError}</span>
+              <button
+                type="button"
+                onClick={clearAuthError}
+                aria-label="Dismiss sign-in notice"
+                className="p-1 text-amber-800 dark:text-amber-200 hover:bg-amber-200/60 dark:hover:bg-amber-900/60 rounded shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          {(!online || pendingOps > 0) && (
+            <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-center gap-2">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {!online
+                  ? 'Offline — saved questions, explanations, and exam drafts remain available.'
+                  : `Syncing ${pendingOps} offline item(s)...`}
+              </span>
+            </div>
+          )}
+          {page === 'home' && <HomePage onNavigate={navigate} />}
+          {page === 'uneb-master' && (
+            <UnebMasterPage
+              seed={unebSeed}
+              onClearSeed={() => setUnebSeed(null)}
+              onOpenStudyHub={(t) => {
+                setStudyHubTab(t);
+                navigate('study-hub');
+              }}
+            />
+          )}
+          {page === 'question-bank' && (
+            <QuestionBankPage
+              onOpenInMaster={(s) => {
+                setUnebSeed(s);
+                navigate('uneb-master');
+              }}
+            />
+          )}
+          {page === 'exam-simulator' && (
+            <ExamSimulatorPage
+              onOpenStudyHub={(t) => {
+                setStudyHubTab(t);
+                navigate('study-hub');
+              }}
+            />
+          )}
+          {page === 'study-hub' && (
+            <StudyHubPage
+              initialTab={studyHubTab}
+              onPractiseInMaster={(s) => {
+                setUnebSeed(s);
+                navigate('uneb-master');
+              }}
+            />
+          )}
+          {page === 'teaching-board' && <TeachingBoardPage />}
+          {page === 'student-ai' && (
+            <TutorPage
+              tutorKind="student"
+              seedContext={tutorSeed}
+              onClearSeed={() => setTutorSeed(null)}
+            />
+          )}
+          {page === 'math-tutor' && (
+            <TutorPage
+              tutorKind="math"
+              seedContext={tutorSeed}
+              onClearSeed={() => setTutorSeed(null)}
+            />
+          )}
+          {page === 'answering-coach' && (
+            <AnsweringCoachPage
+              seedContext={answeringSeed}
+              onClearSeed={() => setAnsweringSeed(null)}
+              onRedirectMathOrLang={(target) => navigate(target)}
+            />
+          )}
+          {page === 'teacher-ai' && <TeacherPage />}
+          {page === 'cbc-learning' && (
+            <CbcLearningPage
+              onLaunchScenario={(ctx) => navigate('student-ai', ctx)}
+            />
+          )}
+          {page === 'practice-questions' && (
+            <QuestionsPage
+              onPracticeQuestion={(q) => {
+                setAttemptSeed(q);
+                navigate('assessments');
+              }}
+              onOpenAnsweringCoach={(ctx) => {
+                setAnsweringSeed(ctx);
+                navigate('answering-coach');
+              }}
+            />
+          )}
+          {page === 'assessments' && (
+            <AssessmentsPage
+              seedAttempt={attemptSeed}
+              onClearSeed={() => setAttemptSeed(null)}
+              onOpenAnsweringCoach={(ctx) => {
+                setAnsweringSeed(ctx);
+                navigate('answering-coach');
+              }}
+            />
+          )}
+          {page === 'my-progress' && (
+            <ProgressPage onStartLearning={() => navigate('student-ai')} />
+          )}
+          {page === 'resources' && <ResourcesPage />}
+          {page === 'profile' && (
+            <ProfilePage
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode((v) => !v)}
+            />
+          )}
+          {page === 'admin' && <AdminPage />}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

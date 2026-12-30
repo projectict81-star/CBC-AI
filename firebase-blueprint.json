@@ -1,0 +1,429 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly scoped academic profile for students, teachers, and administrators without PII email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "preferredLanguage": { "type": "string", "enum": ["English", "Luganda", "Kiswahili"] },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "primarySubject": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "educationLevel", "classLevel", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record for a user account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted database role marker granting administrator privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "note": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Registered Ugandan school managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "level": { "type": "string", "enum": ["Primary", "Secondary", "Mixed"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "district", "level", "visibility", "ownerId", "createdAt", "updatedAt"]
+    },
+    "CurriculumDoc": {
+      "title": "CurriculumDoc",
+      "description": "Structured NCDC curriculum knowledge base document for retrieval-augmented grounding.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "sourceType": { "type": "string", "enum": ["NCDC Syllabus", "Teaching Guide", "Learning Framework", "Assessment Guideline", "Historical UNEB (Pre-CBC)"] },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "learningOutcome": { "type": "string", "maxLength": 1000 },
+        "competency": { "type": "string", "maxLength": 800 },
+        "learningActivity": { "type": "string", "maxLength": 1200 },
+        "assessmentStandard": { "type": "string", "maxLength": 1000 },
+        "contentExcerpt": { "type": "string", "minLength": 10, "maxLength": 6000 },
+        "officialUrl": { "type": "string", "maxLength": 300 },
+        "sectionRef": { "type": "string", "maxLength": 120 },
+        "isRevisedCbc": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sourceType", "educationLevel", "classLevel", "subject", "topic", "contentExcerpt", "isRevisedCbc", "visibility", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "TutorSession": {
+      "title": "TutorSession",
+      "description": "Persistent student AI tutor or mathematics tutor learning session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mode": { "type": "string", "enum": ["Teach Me", "Explain Simply", "Step-by-Step", "Test Me", "Practice Mode", "Exam Preparation", "Real-Life Application", "Challenge Mode", "Correct My Work", "Ask My Teacher AI"] },
+        "tutorKind": { "type": "string", "enum": ["student", "math", "teacher"] },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "language": { "type": "string", "enum": ["English", "Luganda", "Kiswahili"] },
+        "masteryStatus": { "type": "string", "enum": ["Exploring", "Needs Support", "Developing", "Mastered"] },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mode", "tutorKind", "educationLevel", "classLevel", "subject", "topic", "language", "masteryStatus", "messageCount", "createdAt", "updatedAt"]
+    },
+    "TutorMessage": {
+      "title": "TutorMessage",
+      "description": "Individual conversational turn in a tutor session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "language": { "type": "string", "enum": ["English", "Luganda", "Kiswahili"] },
+        "hasImage": { "type": "boolean" },
+        "curriculumAligned": { "type": "boolean" },
+        "sources": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "role", "content", "language", "hasImage", "curriculumAligned", "createdAt"]
+    },
+    "LessonPlan": {
+      "title": "LessonPlan",
+      "description": "Teacher-generated NCDC-aligned scheme of work, lesson plan, notes, worksheet, or rubric.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resourceType": { "type": "string", "enum": ["Lesson Plan", "Scheme of Work", "Classroom Notes", "Worksheet", "Practical Activity", "Assessment Rubric", "Differentiated Guide", "Marking Guide"] },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 30000 },
+        "sourceNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "resourceType", "educationLevel", "classLevel", "subject", "topic", "title", "content", "createdAt", "updatedAt"]
+    },
+    "AssessmentSet": {
+      "title": "AssessmentSet",
+      "description": "Saved competence-based question set or assessment paper with marking guides.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "difficulty": { "type": "string", "enum": ["Foundational", "Standard CBC", "Challenging"] },
+        "format": { "type": "string", "maxLength": 60 },
+        "totalMarks": { "type": "integer" },
+        "isOfficialExam": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["private", "public"] },
+        "content": { "type": "string", "minLength": 10, "maxLength": 30000 },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "educationLevel", "classLevel", "subject", "topic", "difficulty", "format", "totalMarks", "isOfficialExam", "visibility", "content", "createdAt", "updatedAt"]
+    },
+    "PerformanceRecord": {
+      "title": "PerformanceRecord",
+      "description": "Recorded student assessment outcome and competency demonstration evidence.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "activityType": { "type": "string", "enum": ["Tutor Check", "Math Practice", "CBC Scenario", "Assessment"] },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "competencyLevel": { "type": "string", "enum": ["Beginning", "Developing", "Proficient", "Exemplary"] },
+        "competencies": { "type": "array" },
+        "evidenceNote": { "type": "string", "maxLength": 1000 },
+        "recommendation": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "classLevel", "subject", "topic", "activityType", "score", "maxScore", "competencyLevel", "createdAt"]
+    },
+    "QualityReport": {
+      "title": "QualityReport",
+      "description": "Teacher or learner report flagging an inaccurate or ungrounded AI response.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "issueType": { "type": "string", "enum": ["Curriculum Mismatch", "Math Calculation Error", "Old vs CBC Confusion", "Translation Issue", "Other"] },
+        "excerpt": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "details": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "subject", "classLevel", "topic", "issueType", "excerpt", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AnsweringTechnique": {
+      "title": "AnsweringTechnique",
+      "description": "Searchable subject-specific answering technique record for non-Math/non-Language Ugandan CBC subjects.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "learningOutcome": { "type": "string", "maxLength": 800 },
+        "commandWord": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "answeringApproach": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "sentenceStarters": { "type": "array" },
+        "developedExample": { "type": "string", "maxLength": 3000 },
+        "commonMistakes": { "type": "string", "maxLength": 1200 },
+        "assessmentCriteria": { "type": "string", "maxLength": 1200 },
+        "markingGuide": { "type": "string", "maxLength": 1500 },
+        "sourceDocument": { "type": "string", "maxLength": 240 },
+        "sourcePage": { "type": "string", "maxLength": 60 },
+        "verificationStatus": { "type": "string", "enum": ["Verified", "Teacher Suggested", "Pending Review"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "educationLevel", "classLevel", "topic", "commandWord", "answeringApproach", "verificationStatus", "visibility", "ownerId", "createdAt", "updatedAt"]
+    },
+    "QuestionBankItem": {
+      "title": "QuestionBankItem",
+      "description": "Searchable Ugandan UNEB/sample/AI-practice examination question record.",
+      "type": "object",
+      "properties": {
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subtopic": { "type": "string", "maxLength": 160 },
+        "year": { "type": "integer" },
+        "difficulty": { "type": "string", "enum": ["Foundational", "Standard CBC", "Challenging"] },
+        "marks": { "type": "integer" },
+        "questionType": { "type": "string", "enum": ["MCQ", "Structured", "Short Answer", "Essay", "Scenario-Based", "Mathematics", "Practical"] },
+        "sourceStatus": { "type": "string", "enum": ["official_past_paper", "sample_item", "ai_practice"] },
+        "sourceLabel": { "type": "string", "maxLength": 200 },
+        "commandWord": { "type": "string", "maxLength": 40 },
+        "questionText": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "options": { "type": "array" },
+        "suggestedAnswer": { "type": "string", "maxLength": 6000 },
+        "markingGuide": { "type": "string", "maxLength": 4000 },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classLevel", "educationLevel", "subject", "topic", "year", "difficulty", "marks", "questionType", "sourceStatus", "questionText", "visibility", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Completed or in-progress timed UNEB examination simulator attempt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "durationMinutes": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "estimatedScore": { "type": "number" },
+        "percentage": { "type": "number" },
+        "isEstimate": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["completed", "timed_out"] },
+        "reviewSummary": { "type": "string", "maxLength": 4000 },
+        "weakAreas": { "type": "array" },
+        "answers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "classLevel", "subject", "durationMinutes", "totalMarks", "estimatedScore", "percentage", "isEstimate", "status", "createdAt", "updatedAt"]
+    },
+    "MistakeEntry": {
+      "title": "MistakeEntry",
+      "description": "Private student mistake notebook item saved from incorrect answers or evaluations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "originalQuestion": { "type": "string", "minLength": 3, "maxLength": 4000 },
+        "studentAnswer": { "type": "string", "maxLength": 4000 },
+        "improvedAnswer": { "type": "string", "maxLength": 6000 },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "recommendedRevision": { "type": "string", "maxLength": 1000 },
+        "mastered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "classLevel", "subject", "topic", "originalQuestion", "mastered", "createdAt", "updatedAt"]
+    },
+    "FlashcardItem": {
+      "title": "FlashcardItem",
+      "description": "Private spaced-repetition flashcard for smart revision.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "front": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "back": { "type": "string", "minLength": 2, "maxLength": 2500 },
+        "hint": { "type": "string", "maxLength": 500 },
+        "bookmarked": { "type": "boolean" },
+        "easeFactor": { "type": "number" },
+        "intervalDays": { "type": "integer" },
+        "repetitions": { "type": "integer" },
+        "nextReviewAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "classLevel", "subject", "topic", "front", "back", "bookmarked", "easeFactor", "intervalDays", "repetitions", "nextReviewAtMs", "createdAt", "updatedAt"]
+    },
+    "StudyPlan": {
+      "title": "StudyPlan",
+      "description": "Personalised editable revision timetable and exam goals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "examDate": { "type": "string", "maxLength": 40 },
+        "dailyHours": { "type": "number" },
+        "weakSubjects": { "type": "array" },
+        "sessions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "examDate", "dailyHours", "sessions", "createdAt", "updatedAt"]
+    },
+    "QuestionBookmark": {
+      "title": "QuestionBookmark",
+      "description": "Private bookmark referencing a question bank item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemId", "subject", "topic", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Academic user profiles (no PII email)."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated private user email/phone."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role marker docs."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "Registered Ugandan schools."
+    },
+    "/curriculumDocs/{docId}": {
+      "schema": { "$ref": "#/entities/CurriculumDoc" },
+      "description": "Structured NCDC curriculum documents for RAG grounding."
+    },
+    "/tutorSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TutorSession" },
+      "description": "Student, Mathematics, and Teacher AI conversation sessions."
+    },
+    "/tutorSessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TutorMessage" },
+      "description": "Messages belonging to a tutor session."
+    },
+    "/lessonPlans/{planId}": {
+      "schema": { "$ref": "#/entities/LessonPlan" },
+      "description": "Teacher-generated lesson plans, notes, worksheets, and rubrics."
+    },
+    "/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/AssessmentSet" },
+      "description": "Generated CBC assessments and question sets."
+    },
+    "/performanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/PerformanceRecord" },
+      "description": "Student assessment attempts and competency evidence."
+    },
+    "/qualityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/QualityReport" },
+      "description": "Academic quality feedback reports for admin review."
+    },
+    "/answeringTechniques/{techniqueId}": {
+      "schema": { "$ref": "#/entities/AnsweringTechnique" },
+      "description": "Searchable subject-specific CBC answering techniques and command-word approaches."
+    },
+    "/questionBankItems/{itemId}": {
+      "schema": { "$ref": "#/entities/QuestionBankItem" },
+      "description": "Searchable UNEB past papers, sample items, and AI-generated practice questions."
+    },
+    "/examAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttempt" },
+      "description": "Private student timed examination simulator attempts and AI estimated evaluations."
+    },
+    "/mistakeNotebook/{mistakeId}": {
+      "schema": { "$ref": "#/entities/MistakeEntry" },
+      "description": "Private student mistake notebook entries."
+    },
+    "/flashcards/{cardId}": {
+      "schema": { "$ref": "#/entities/FlashcardItem" },
+      "description": "Private spaced-repetition revision flashcards."
+    },
+    "/studyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/StudyPlan" },
+      "description": "Private student revision timetables and exam goals."
+    },
+    "/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/QuestionBookmark" },
+      "description": "Private bookmarked question bank items."
+    }
+  }
+}
