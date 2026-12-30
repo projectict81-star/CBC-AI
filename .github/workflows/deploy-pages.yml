@@ -51,6 +51,70 @@ jobs:
             echo 'Production HTML still references the raw TSX entry point.' >&2
             exit 1
           fi
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import re
+
+          base = "/CBC-AI/"
+          dist = Path("dist")
+          html = (dist / "index.html").read_text()
+
+          class AssetParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.references = []
+
+              def handle_starttag(self, tag, attrs):
+                  for name, value in attrs:
+                      if name in {"src", "href"} and value:
+                          self.references.append(value)
+
+          parser = AssetParser()
+          parser.feed(html)
+          if "/src/main.tsx" in html:
+              raise SystemExit("Production HTML contains the raw TSX entry point.")
+
+          def verify(reference, source):
+              path = urlsplit(reference).path
+              if not path.startswith(base):
+                  raise SystemExit(f"{source}: asset path is outside {base}: {reference}")
+              target = dist / path[len(base):]
+              if not target.is_file():
+                  raise SystemExit(f"{source}: referenced asset is missing: {reference}")
+              print(f"OK {reference} ({target.stat().st_size} bytes)")
+
+          scripts = []
+          stylesheets = []
+          for reference in parser.references:
+              path = urlsplit(reference).path
+              if path.startswith(base):
+                  verify(reference, "index.html")
+                  if path.endswith(".js"):
+                      scripts.append(reference)
+                  elif path.endswith(".css"):
+                      stylesheets.append(reference)
+
+          if not scripts:
+              raise SystemExit("Production HTML does not reference a compiled JavaScript asset.")
+          if not stylesheets:
+              raise SystemExit("Production HTML does not reference a compiled CSS asset.")
+
+          for stylesheet in stylesheets:
+              css_path = dist / urlsplit(stylesheet).path[len(base):]
+              css = css_path.read_text()
+              for match in re.finditer(r"url\(([^)]*)\)", css):
+                  reference = match.group(1).strip().strip("\"'")
+                  if reference and not reference.startswith(("data:", "http:", "https:", "#")):
+                      verify(reference, css_path.as_posix())
+
+          print("\nGenerated dist/index.html:")
+          print(html)
+          print("\nCompiled JavaScript files:")
+          for asset in sorted((dist / "assets").rglob("*.js")):
+              print(f"{asset.as_posix()} ({asset.stat().st_size} bytes)")
+          PY
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
