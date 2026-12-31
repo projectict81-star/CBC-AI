@@ -14,10 +14,15 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   static getDerivedStateFromError(error: Error): State {
     const raw = error?.message || '';
     const safeMsg =
-      raw && !raw.includes('{') && raw.length < 220
-        ? raw
+      raw && raw.length < 260
+        ? raw.replace(/\{[\s\S]*\}/g, '').trim() ||
+          'An unexpected error occurred. Please reload the page and try again.'
         : 'An unexpected error occurred. Please reload the page and try again.';
     return { hasError: true, message: safeMsg };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('Uganda CBC AI runtime error:', error, info.componentStack);
   }
 
   render() {
