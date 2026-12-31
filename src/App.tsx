@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Home,
   GraduationCap,
@@ -28,22 +28,69 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
 import { saveFlashcard, saveMistakeEntry } from './lib/db';
 import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
-import { HomePage, type PageKey } from './pages/HomePage';
-import { TutorPage } from './pages/TutorPage';
-import { TeacherPage } from './pages/TeacherPage';
-import { AnsweringCoachPage } from './pages/AnsweringCoachPage';
-import { UnebMasterPage, type UnebMasterSeed } from './pages/UnebMasterPage';
-import { QuestionBankPage } from './pages/QuestionBankPage';
-import { ExamSimulatorPage } from './pages/ExamSimulatorPage';
-import { StudyHubPage, type StudyHubTab } from './pages/StudyHubPage';
-import { TeachingBoardPage } from './pages/TeachingBoardPage';
-import { CbcLearningPage } from './pages/CbcLearningPage';
-import { QuestionsPage } from './pages/QuestionsPage';
-import { AssessmentsPage } from './pages/AssessmentsPage';
-import { ProgressPage } from './pages/ProgressPage';
-import { ResourcesPage } from './pages/ResourcesPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { AdminPage } from './pages/AdminPage';
+import type { PageKey } from './pages/HomePage';
+import type { UnebMasterSeed } from './pages/UnebMasterPage';
+import type { StudyHubTab } from './pages/StudyHubPage';
+
+const HomePage = lazy(() =>
+  import('./pages/HomePage').then((module) => ({ default: module.HomePage }))
+);
+const TutorPage = lazy(() =>
+  import('./pages/TutorPage').then((module) => ({ default: module.TutorPage }))
+);
+const TeacherPage = lazy(() =>
+  import('./pages/TeacherPage').then((module) => ({ default: module.TeacherPage }))
+);
+const AnsweringCoachPage = lazy(() =>
+  import('./pages/AnsweringCoachPage').then((module) => ({ default: module.AnsweringCoachPage }))
+);
+const UnebMasterPage = lazy(() =>
+  import('./pages/UnebMasterPage').then((module) => ({ default: module.UnebMasterPage }))
+);
+const QuestionBankPage = lazy(() =>
+  import('./pages/QuestionBankPage').then((module) => ({ default: module.QuestionBankPage }))
+);
+const ExamSimulatorPage = lazy(() =>
+  import('./pages/ExamSimulatorPage').then((module) => ({ default: module.ExamSimulatorPage }))
+);
+const StudyHubPage = lazy(() =>
+  import('./pages/StudyHubPage').then((module) => ({ default: module.StudyHubPage }))
+);
+const TeachingBoardPage = lazy(() =>
+  import('./pages/TeachingBoardPage').then((module) => ({ default: module.TeachingBoardPage }))
+);
+const CbcLearningPage = lazy(() =>
+  import('./pages/CbcLearningPage').then((module) => ({ default: module.CbcLearningPage }))
+);
+const QuestionsPage = lazy(() =>
+  import('./pages/QuestionsPage').then((module) => ({ default: module.QuestionsPage }))
+);
+const AssessmentsPage = lazy(() =>
+  import('./pages/AssessmentsPage').then((module) => ({ default: module.AssessmentsPage }))
+);
+const ProgressPage = lazy(() =>
+  import('./pages/ProgressPage').then((module) => ({ default: module.ProgressPage }))
+);
+const ResourcesPage = lazy(() =>
+  import('./pages/ResourcesPage').then((module) => ({ default: module.ResourcesPage }))
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage }))
+);
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((module) => ({ default: module.AdminPage }))
+);
+
+function PageLoading() {
+  return (
+    <div
+      role="status"
+      className="min-h-64 flex items-center justify-center p-8 text-sm text-slate-600 dark:text-slate-300"
+    >
+      Loading page...
+    </div>
+  );
+}
 
 const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
   { key: 'home', label: 'Home', icon: Home },
@@ -371,103 +418,103 @@ function AppShell() {
             </div>
           )}
           <UpdateNotificationBanner onOpenResources={() => navigate('resources')} />
-          {page === 'home' && <HomePage onNavigate={navigate} />}
-          {page === 'uneb-master' && (
-            <UnebMasterPage
-              seed={unebSeed}
-              onClearSeed={() => setUnebSeed(null)}
-              onOpenStudyHub={(t) => {
-                setStudyHubTab(t);
-                navigate('study-hub');
-              }}
-            />
-          )}
-          {page === 'question-bank' && (
-            <QuestionBankPage
-              onOpenInMaster={(s) => {
-                setUnebSeed(s);
-                navigate('uneb-master');
-              }}
-            />
-          )}
-          {page === 'exam-simulator' && (
-            <ExamSimulatorPage
-              onOpenStudyHub={(t) => {
-                setStudyHubTab(t);
-                navigate('study-hub');
-              }}
-            />
-          )}
-          {page === 'study-hub' && (
-            <StudyHubPage
-              initialTab={studyHubTab}
-              onPractiseInMaster={(s) => {
-                setUnebSeed(s);
-                navigate('uneb-master');
-              }}
-            />
-          )}
-          {page === 'teaching-board' && <TeachingBoardPage />}
-          {page === 'student-ai' && (
-            <TutorPage
-              tutorKind="student"
-              seedContext={tutorSeed}
-              onClearSeed={() => setTutorSeed(null)}
-            />
-          )}
-          {page === 'math-tutor' && (
-            <TutorPage
-              tutorKind="math"
-              seedContext={tutorSeed}
-              onClearSeed={() => setTutorSeed(null)}
-            />
-          )}
-          {page === 'answering-coach' && (
-            <AnsweringCoachPage
-              seedContext={answeringSeed}
-              onClearSeed={() => setAnsweringSeed(null)}
-              onRedirectMathOrLang={(target) => navigate(target)}
-            />
-          )}
-          {page === 'teacher-ai' && <TeacherPage />}
-          {page === 'cbc-learning' && (
-            <CbcLearningPage
-              onLaunchScenario={(ctx) => navigate('student-ai', ctx)}
-            />
-          )}
-          {page === 'practice-questions' && (
-            <QuestionsPage
-              onPracticeQuestion={(q) => {
-                setAttemptSeed(q);
-                navigate('assessments');
-              }}
-              onOpenAnsweringCoach={(ctx) => {
-                setAnsweringSeed(ctx);
-                navigate('answering-coach');
-              }}
-            />
-          )}
-          {page === 'assessments' && (
-            <AssessmentsPage
-              seedAttempt={attemptSeed}
-              onClearSeed={() => setAttemptSeed(null)}
-              onOpenAnsweringCoach={(ctx) => {
-                setAnsweringSeed(ctx);
-                navigate('answering-coach');
-              }}
-            />
-          )}
-          {page === 'my-progress' && (
-            <ProgressPage onStartLearning={() => navigate('student-ai')} />
-          )}
-          {page === 'resources' && <ResourcesPage />}
-          {page === 'profile' && (
-            <ProfilePage
-              darkMode={darkMode}
-              onToggleDarkMode={() => setDarkMode((v) => !v)}
-            />
-          )}
-          {page === 'admin' && <AdminPage />}
+          <Suspense fallback={<PageLoading />}>
+            {page === 'home' && <HomePage onNavigate={navigate} />}
+            {page === 'uneb-master' && (
+              <UnebMasterPage
+                seed={unebSeed}
+                onClearSeed={() => setUnebSeed(null)}
+                onOpenStudyHub={(t) => {
+                  setStudyHubTab(t);
+                  navigate('study-hub');
+                }}
+              />
+            )}
+            {page === 'question-bank' && (
+              <QuestionBankPage
+                onOpenInMaster={(s) => {
+                  setUnebSeed(s);
+                  navigate('uneb-master');
+                }}
+              />
+            )}
+            {page === 'exam-simulator' && (
+              <ExamSimulatorPage
+                onOpenStudyHub={(t) => {
+                  setStudyHubTab(t);
+                  navigate('study-hub');
+                }}
+              />
+            )}
+            {page === 'study-hub' && (
+              <StudyHubPage
+                initialTab={studyHubTab}
+                onPractiseInMaster={(s) => {
+                  setUnebSeed(s);
+                  navigate('uneb-master');
+                }}
+              />
+            )}
+            {page === 'teaching-board' && <TeachingBoardPage />}
+            {page === 'student-ai' && (
+              <TutorPage
+                tutorKind="student"
+                seedContext={tutorSeed}
+                onClearSeed={() => setTutorSeed(null)}
+              />
+            )}
+            {page === 'math-tutor' && (
+              <TutorPage
+                tutorKind="math"
+                seedContext={tutorSeed}
+                onClearSeed={() => setTutorSeed(null)}
+              />
+            )}
+            {page === 'answering-coach' && (
+              <AnsweringCoachPage
+                seedContext={answeringSeed}
+                onClearSeed={() => setAnsweringSeed(null)}
+                onRedirectMathOrLang={(target) => navigate(target)}
+              />
+            )}
+            {page === 'teacher-ai' && <TeacherPage />}
+            {page === 'cbc-learning' && (
+              <CbcLearningPage onLaunchScenario={(ctx) => navigate('student-ai', ctx)} />
+            )}
+            {page === 'practice-questions' && (
+              <QuestionsPage
+                onPracticeQuestion={(q) => {
+                  setAttemptSeed(q);
+                  navigate('assessments');
+                }}
+                onOpenAnsweringCoach={(ctx) => {
+                  setAnsweringSeed(ctx);
+                  navigate('answering-coach');
+                }}
+              />
+            )}
+            {page === 'assessments' && (
+              <AssessmentsPage
+                seedAttempt={attemptSeed}
+                onClearSeed={() => setAttemptSeed(null)}
+                onOpenAnsweringCoach={(ctx) => {
+                  setAnsweringSeed(ctx);
+                  navigate('answering-coach');
+                }}
+              />
+            )}
+            {page === 'my-progress' && (
+              <ProgressPage onStartLearning={() => navigate('student-ai')} />
+            )}
+            {page === 'resources' && <ResourcesPage />}
+            {page === 'profile' && (
+              <ProfilePage
+                darkMode={darkMode}
+                onToggleDarkMode={() => setDarkMode((v) => !v)}
+              />
+            )}
+            {page === 'admin' && <AdminPage />}
+          </Suspense>
         </main>
       </div>
     </div>
