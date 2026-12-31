@@ -45,6 +45,8 @@ jobs:
           test -d dist/assets
           test -n "$(find dist/assets -type f -name '*.js' -print -quit)"
           test -n "$(find dist/assets -type f -name '*.css' -print -quit)"
+          echo 'Generated JavaScript assets:'
+          find dist/assets -type f -name '*.js' -printf '  %p (%s bytes)\n' | sort
           test -d dist/src/assets/images
           test -n "$(find dist/src/assets/images -type f -print -quit)"
           grep -Fq '/CBC-AI/assets/' dist/index.html
