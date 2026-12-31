@@ -1,4 +1,5 @@
 import { ApiError, type ImageUploadPayload } from './api';
+import type { ExamItemMappingSnippet } from '../shared/examItemIndex';
 import { auth } from './firebase';
 
 async function postUnebJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -75,6 +76,8 @@ export function callUnebMasterApi(
     documentBase64?: string;
     documentMimeType?: 'application/pdf';
     documentName?: string;
+    examItemMappings?: ExamItemMappingSnippet[];
+    availablePaperLabels?: string[];
   },
   signal?: AbortSignal
 ): Promise<{ analysis: UnebMasterAnalysis; modelUsed?: string; cached?: boolean }> {

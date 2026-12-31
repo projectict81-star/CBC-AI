@@ -38,10 +38,19 @@ import {
   deleteAnsweringTechnique,
   listAnsweringTechniques,
   matchCurriculumSnippets,
+  matchVerifiedEducationUpdates,
+  matchVerifiedTechniques,
   saveAnsweringTechnique,
   updateAnsweringTechniqueVerification,
   type AnsweringTechniqueRecord,
 } from '../lib/db';
+import {
+  QUESTION_REPHRASING_GROUPS,
+  analyzeExaminationItem,
+  getItemEntriesForSubject,
+  getMasterclassSubjects,
+} from '../shared/itemIntelligence';
+import { matchExamItemMappings } from '../shared/examItemIndex';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton } from '../components/VoiceControls';
 import { QualityReportModal } from '../components/QualityReportModal';
@@ -55,10 +64,33 @@ export function AnsweringCoachPage({
   onClearSeed?: () => void;
   onRedirectMathOrLang?: (target: 'math-tutor' | 'student-ai') => void;
 }) {
-  const { user, profile, isAdmin, curriculumDocs, signInWithGoogle } = useAuth();
+  const {
+    user,
+    profile,
+    isAdmin,
+    curriculumDocs,
+    educationUpdates,
+    examItemMappings,
+    lastCurriculumSyncDate,
+    signInWithGoogle,
+  } = useAuth();
   const canAddTechnique = Boolean(isAdmin || profile?.role === 'teacher');
 
-  const [tab, setTab] = useState<'studio' | 'subjects' | 'commands' | 'database'>('studio');
+  const [tab, setTab] = useState<'studio' | 'masterclass' | 'subjects' | 'commands' | 'database'>('studio');
+
+  // Masterclass selector state
+  const masterclassSubjects = useMemo(() => getMasterclassSubjects(), []);
+  const [mcSubject, setMcSubject] = useState<string>('Chemistry');
+  const [mcClass, setMcClass] = useState<string>(profile?.classLevel || 'S3');
+  const [mcItemId, setMcItemId] = useState<string>('');
+  const [mcFormatNote, setMcFormatNote] = useState<string>('All formats');
+  const [mcItemNumberInput, setMcItemNumberInput] = useState<string>('');
+
+  const mcEntries = useMemo(() => getItemEntriesForSubject(mcSubject), [mcSubject]);
+  const mcActiveEntry = useMemo(
+    () => mcEntries.find((e) => e.id === mcItemId) || mcEntries[0] || null,
+    [mcEntries, mcItemId]
+  );
 
   // Studio controls
   const [subjectName, setSubjectName] = useState<string>(SUBJECT_ANSWERING_MODULES[0].name);
@@ -117,6 +149,12 @@ export function AnsweringCoachPage({
   const [tGuide, setTGuide] = useState('');
   const [tSourceDoc, setTSourceDoc] = useState('');
   const [tSourcePage, setTSourcePage] = useState('');
+  const [tCurriculumVersion, setTCurriculumVersion] = useState('');
+  const [tAssessmentFormat, setTAssessmentFormat] = useState('');
+  const [tItemNumber, setTItemNumber] = useState('');
+  const [tItemType, setTItemType] = useState('');
+  const [tQuestionStructure, setTQuestionStructure] = useState('');
+  const [tExampleQuestion, setTExampleQuestion] = useState('');
 
   useEffect(() => {
     if (!seedContext) return;
@@ -199,6 +237,18 @@ export function AnsweringCoachPage({
     });
   }, [techniques, subjectName, detectedCmd]);
 
+  const itemAnalysis = useMemo(
+    () =>
+      analyzeExaminationItem({
+        questionText: question,
+        selectedSubject: subjectName,
+        classLevel,
+        marks: parsedMarks,
+        hasImages: attachedPhotos.length > 0,
+      }),
+    [question, subjectName, classLevel, parsedMarks, attachedPhotos.length]
+  );
+
   const filteredCommands = COMMAND_WORDS.filter(
     (c) =>
       !cmdSearch.trim() ||
@@ -268,6 +318,23 @@ export function AnsweringCoachPage({
         queryText: question,
       });
 
+      const matchedVerifiedTechs = matchVerifiedTechniques(techniques, {
+        subject: subjectName,
+        classLevel,
+        commandWord: detectedCmd?.word,
+        queryText: `${topic} ${question}`,
+      });
+      const matchedEducationUpdates = matchVerifiedEducationUpdates(educationUpdates, {
+        subject: subjectName,
+        classLevel,
+        queryText: `${topic} ${question}`,
+      });
+      const itemMatch = matchExamItemMappings(examItemMappings, {
+        subject: subjectName,
+        classLevel,
+        queryText: `${topic} ${question}`,
+      });
+
       const techniqueNotes = matchingTechniques
         .slice(0, 3)
         .map(
@@ -294,6 +361,12 @@ export function AnsweringCoachPage({
               ? attachedPhotos.map((p) => ({ base64: p.base64, mimeType: p.mimeType }))
               : undefined,
           curriculumSnippets: snippets,
+          verifiedTechniques: matchedVerifiedTechs,
+          educationUpdates: matchedEducationUpdates,
+          examItemMappings: itemMatch.matches,
+          availablePaperLabels: itemMatch.availablePapers,
+          examItemIntent: itemMatch.intent,
+          lastCurriculumSyncDate: lastCurriculumSyncDate || undefined,
           techniqueNotes: techniqueNotes || undefined,
           useWebGrounding,
           includeWhyGoodAnswer: true,
@@ -340,6 +413,12 @@ export function AnsweringCoachPage({
         classLevel: tClass,
         topic: tTopic,
         learningOutcome: tOutcome,
+        curriculumVersion: tCurriculumVersion,
+        assessmentFormat: tAssessmentFormat,
+        itemNumber: tItemNumber,
+        itemType: tItemType,
+        questionStructure: tQuestionStructure,
+        exampleQuestion: tExampleQuestion,
         commandWord: tCommandWord,
         answeringApproach: tApproach,
         sentenceStarters: tStarters
@@ -359,6 +438,12 @@ export function AnsweringCoachPage({
       setShowAddForm(false);
       setTTopic('');
       setTOutcome('');
+      setTCurriculumVersion('');
+      setTAssessmentFormat('');
+      setTItemNumber('');
+      setTItemType('');
+      setTQuestionStructure('');
+      setTExampleQuestion('');
       setTApproach('');
       setTStarters('');
       setTExample('');
@@ -390,6 +475,7 @@ export function AnsweringCoachPage({
         <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
           {[
             { id: 'studio', label: 'Answering Studio' },
+            { id: 'masterclass', label: 'How to Answer Every Item' },
             { id: 'subjects', label: 'Subject Modules' },
             { id: 'commands', label: 'Command Words' },
             { id: 'database', label: `Database (${techniques.length})` },
@@ -595,7 +681,7 @@ export function AnsweringCoachPage({
               )}
             </div>
 
-            {/* Instant Command Word & Marks Analysis */}
+            {/* Instant Command Word, Item Type & Marks Analysis */}
             <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-semibold text-[#0b1d36] dark:text-white">
@@ -610,6 +696,18 @@ export function AnsweringCoachPage({
               {detectedCmd && (
                 <p className="text-slate-600 dark:text-slate-300">{detectedCmd.requires}</p>
               )}
+              {itemAnalysis.unverifiedItemNumber && itemAnalysis.needsPaperClarificationNote ? (
+                <p className="text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-md px-2.5 py-1.5 leading-relaxed">
+                  <strong>Item-number check:</strong> {itemAnalysis.needsPaperClarificationNote}
+                </p>
+              ) : itemAnalysis.primaryItemEntry ? (
+                <p className="text-[#0d6a45] dark:text-emerald-400 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                  <strong>Item Type:</strong> {itemAnalysis.primaryItemEntry.itemType}
+                  {itemAnalysis.matchedRephrasingGroup
+                    ? ` · Skill: ${itemAnalysis.matchedRephrasingGroup.skillTested}`
+                    : ''}
+                </p>
+              ) : null}
               <p className="text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-800">
                 {marksHint}
               </p>
@@ -1216,6 +1314,48 @@ export function AnsweringCoachPage({
                 onChange={(e) => setTSourcePage(e.target.value)}
                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
               />
+              <input
+                type="text"
+                placeholder="Curriculum version (e.g., Lower Secondary CBC)"
+                value={tCurriculumVersion}
+                onChange={(e) => setTCurriculumVersion(e.target.value)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Assessment format (e.g., Scenario-based, Practical)"
+                value={tAssessmentFormat}
+                onChange={(e) => setTAssessmentFormat(e.target.value)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Item number (optional, e.g., Paper 1 Item 2)"
+                value={tItemNumber}
+                onChange={(e) => setTItemNumber(e.target.value)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Item type (e.g., Observation vs Inference)"
+                value={tItemType}
+                onChange={(e) => setTItemType(e.target.value)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Question structure pattern (optional)"
+                value={tQuestionStructure}
+                onChange={(e) => setTQuestionStructure(e.target.value)}
+                className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
+              <textarea
+                rows={2}
+                placeholder="Example question (optional)"
+                value={tExampleQuestion}
+                onChange={(e) => setTExampleQuestion(e.target.value)}
+                className="sm:col-span-2 lg:col-span-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+              />
               <button
                 type="submit"
                 className="sm:col-span-2 lg:col-span-3 px-4 py-2 rounded-lg bg-[#0d6a45] text-white text-sm font-semibold hover:bg-[#0a5236]"
@@ -1272,7 +1412,17 @@ export function AnsweringCoachPage({
                       </button>
                     )}
                   </div>
+                  {(t.itemNumber || t.itemType || t.assessmentFormat) && (
+                    <p className="text-[11px] font-medium text-[#0d6a45] dark:text-emerald-400">
+                      {[t.itemNumber, t.itemType, t.assessmentFormat].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                   <p className="text-sm text-slate-700 dark:text-slate-300">{t.answeringApproach}</p>
+                  {t.exampleQuestion && (
+                    <p className="text-xs italic text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
+                      Sample Q: {t.exampleQuestion}
+                    </p>
+                  )}
                   {t.developedExample && (
                     <p className="text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
                       Example: {t.developedExample}
@@ -1305,6 +1455,290 @@ export function AnsweringCoachPage({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: HOW TO ANSWER EVERY ITEM (Masterclass) */}
+      {tab === 'masterclass' && (
+        <div className="space-y-6">
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-[#0b1d36] dark:text-white">
+                How to Answer Every Item
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Choose a subject, class, and item type to see what it tests, how to recognize it, the exact answering procedure, worked examples, and mistakes to avoid.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Subject
+                </label>
+                <AppSelect
+                  label="Masterclass Subject"
+                  value={mcSubject}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setMcSubject(next);
+                    const nextEntries = getItemEntriesForSubject(next);
+                    setMcItemId(nextEntries[0]?.id || '');
+                  }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {masterclassSubjects.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </AppSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Class
+                </label>
+                <AppSelect
+                  label="Masterclass Class"
+                  value={mcClass}
+                  onChange={(e) => setMcClass(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </AppSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Item Type
+                </label>
+                <AppSelect
+                  label="Item Type"
+                  value={mcActiveEntry?.id || ''}
+                  onChange={(e) => setMcItemId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {mcEntries.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.itemType}
+                    </option>
+                  ))}
+                </AppSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  Question Format / Item No. (Optional)
+                </label>
+                <AppSelect
+                  label="Question Format"
+                  value={mcFormatNote}
+                  onChange={(e) => setMcFormatNote(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="All formats">All formats</option>
+                  <option value="Scenario-based">Scenario-based CBC Item</option>
+                  <option value="Structured / Short Answer">Structured / Short Answer</option>
+                  <option value="Practical / Investigation">Practical / Investigation</option>
+                  <option value="Essay / Discussion">Essay / Discussion</option>
+                </AppSelect>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={mcItemNumberInput}
+                onChange={(e) => setMcItemNumberInput(e.target.value)}
+                placeholder="Checking a specific item number? e.g. Item 1 or Item 6..."
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              />
+              {mcItemNumberInput.trim() && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-1.5">
+                  Item numbering ({mcItemNumberInput.trim()}) varies by paper, mock, and assessment format. Always match your actual question text to the item type rather than assuming one fixed number rule.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {mcActiveEntry && (
+            <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-[#0d6a45] dark:text-emerald-400">
+                    {mcActiveEntry.subject} · {mcClass} · {mcActiveEntry.assessmentFormat}
+                  </p>
+                  <h3 className="text-lg font-bold text-[#0b1d36] dark:text-white">
+                    {mcActiveEntry.itemType}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {mcActiveEntry.curriculumVersion} · Item No.: {mcActiveEntry.itemNumber} · Status: {mcActiveEntry.verificationStatus}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const matchingMod = SUBJECT_ANSWERING_MODULES.find((m) =>
+                        m.name.toLowerCase().includes(mcActiveEntry.subject.toLowerCase().slice(0, 5))
+                      );
+                      if (matchingMod) setSubjectName(matchingMod.name);
+                      setClassLevel(mcClass);
+                      setEducationLevel(mcClass === 'S5' || mcClass === 'S6' ? 'Upper Secondary' : 'Lower Secondary');
+                      setQuestion(mcActiveEntry.exampleQuestion);
+                      setMode('GUIDED ANSWERING');
+                      setTab('studio');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold hover:bg-[#0a5236]"
+                  >
+                    <span>Practice in Studio</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const matchingMod = SUBJECT_ANSWERING_MODULES.find((m) =>
+                        m.name.toLowerCase().includes(mcActiveEntry.subject.toLowerCase().slice(0, 5))
+                      );
+                      if (matchingMod) setSubjectName(matchingMod.name);
+                      setClassLevel(mcClass);
+                      setEducationLevel(mcClass === 'S5' || mcClass === 'S6' ? 'Upper Secondary' : 'Lower Secondary');
+                      setQuestion(mcActiveEntry.exampleQuestion);
+                      setStudentAnswer('');
+                      setMode('IMPROVE MY ANSWER');
+                      setTab('studio');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <span>Write &amp; Get Feedback</span>
+                  </button>
+                </div>
+              </div>
+
+              {mcActiveEntry.avoidGenericFormulaNote && (
+                <div className="rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                  {mcActiveEntry.avoidGenericFormulaNote}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-1">
+                  <p className="text-xs font-semibold text-[#0b1d36] dark:text-white">
+                    1. What This Item Tests
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {mcActiveEntry.purpose}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-1">
+                  <p className="text-xs font-semibold text-[#0b1d36] dark:text-white">
+                    2. How to Recognize It
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {mcActiveEntry.howToRecognize}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[#0b1d36] dark:text-white">
+                    3. Step-by-Step Answering Procedure
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {mcActiveEntry.approach}
+                  </p>
+                  <ol className="list-decimal pl-5 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {mcActiveEntry.stepByStepProcedure.map((step, i) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ol>
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#0b1d36] dark:text-white mb-1">
+                      4. Expected Answer Structure
+                    </p>
+                    <div className="rounded-lg bg-[#f2fbf6] dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 px-3.5 py-2.5 text-xs text-slate-800 dark:text-slate-200">
+                      <MathMarkdown content={mcActiveEntry.expectedAnswerStructure} />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#0b1d36] dark:text-white mb-1">
+                      5. Key Subject Terminology
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {mcActiveEntry.terminology.join(' · ')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">
+                      6. Common Mistakes to Avoid
+                    </p>
+                    <ul className="list-disc pl-4 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                      {mcActiveEntry.commonMistakes.map((m, i) => (
+                        <li key={i}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-3">
+                <p className="text-xs font-semibold text-[#0b1d36] dark:text-white">
+                  7. Worked Example (Question &amp; Model Answer)
+                </p>
+                <p className="text-xs italic text-slate-600 dark:text-slate-400">
+                  {mcActiveEntry.exampleQuestion}
+                </p>
+                <div className="rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-xs">
+                  <MathMarkdown content={mcActiveEntry.exampleAnswer} />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>
+                  <strong className="text-slate-700 dark:text-slate-300">Marking considerations:</strong>{' '}
+                  {mcActiveEntry.markingConsiderations}
+                </span>
+                <span className="shrink-0">
+                  Source: {mcActiveEntry.sourceReference}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Equivalent Teacher-Style Rephrasing Guide */}
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">
+                Recognizing Equivalent Teacher Question Phrasing
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Different wordings often test the exact same skill and need the same answering method.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {QUESTION_REPHRASING_GROUPS.map((grp) => (
+                <div
+                  key={grp.id}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-1"
+                >
+                  <p className="text-xs font-semibold text-[#0b1d36] dark:text-white">
+                    {grp.canonicalCommand}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Phrasings: {grp.equivalentPhrasings.slice(0, 4).join(' · ')}
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {grp.answeringMethod}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

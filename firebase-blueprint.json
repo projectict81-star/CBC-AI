@@ -210,6 +210,12 @@
         "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
         "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
         "learningOutcome": { "type": "string", "maxLength": 800 },
+        "curriculumVersion": { "type": "string", "maxLength": 120 },
+        "assessmentFormat": { "type": "string", "maxLength": 160 },
+        "itemNumber": { "type": "string", "maxLength": 40 },
+        "itemType": { "type": "string", "maxLength": 120 },
+        "questionStructure": { "type": "string", "maxLength": 1200 },
+        "exampleQuestion": { "type": "string", "maxLength": 1500 },
         "commandWord": { "type": "string", "minLength": 2, "maxLength": 40 },
         "answeringApproach": { "type": "string", "minLength": 5, "maxLength": 2000 },
         "sentenceStarters": { "type": "array" },
@@ -350,6 +356,109 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "itemId", "subject", "topic", "createdAt"]
+    },
+    "EducationUpdate": {
+      "title": "EducationUpdate",
+      "description": "Version-controlled Uganda NCDC/UNEB/MoES curriculum or assessment update record.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sourceOrganisation": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "sourceUrl": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "documentUrl": { "type": "string", "maxLength": 800 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "contentHash": { "type": "string", "minLength": 8, "maxLength": 80 },
+        "publicationDate": { "type": "string", "maxLength": 60 },
+        "lastCheckedDate": { "type": "string", "maxLength": 60 },
+        "curriculumVersion": { "type": "string", "maxLength": 120 },
+        "educationLevel": { "type": "string", "enum": ["Lower Secondary", "Upper Secondary", "Both Secondary Levels", "Primary", "General"] },
+        "subjects": { "type": "array" },
+        "topics": { "type": "array" },
+        "applicableAssessmentPeriod": { "type": "string", "maxLength": 80 },
+        "documentPurpose": { "type": "string", "enum": ["Syllabus", "Assessment Guideline", "Examination Notice", "Sample Assessment Item", "Curriculum Framework", "Ministry Circular", "Teaching Resource", "Administrative Announcement", "Other"] },
+        "changeType": { "type": "string", "enum": ["Syllabus Change", "Assessment Format Change", "Teaching Method Update", "Examination Notice", "Administrative Only", "Unknown / Needs Review"] },
+        "documentStatus": { "type": "string", "enum": ["current", "superseded", "pending", "rejected"] },
+        "versionNumber": { "type": "integer" },
+        "previousVersionId": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Officially verified", "Awaiting verification", "Supplementary teacher guidance", "Historical information", "Unverified information"] },
+        "extractedSummary": { "type": "string", "maxLength": 2500 },
+        "changeSummary": { "type": "string", "maxLength": 1500 },
+        "answeringMethodNotes": { "type": "string", "maxLength": 2000 },
+        "rawExcerpt": { "type": "string", "maxLength": 3500 },
+        "isOcrUsed": { "type": "boolean" },
+        "affectsStudents": { "type": "boolean" },
+        "conflictFlag": { "type": "boolean" },
+        "conflictNote": { "type": "string", "maxLength": 600 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceId", "sourceOrganisation", "sourceUrl", "title", "contentHash", "educationLevel", "documentPurpose", "changeType", "documentStatus", "versionNumber", "verificationStatus", "extractedSummary", "isOcrUsed", "affectsStudents", "conflictFlag", "ownerId", "createdAt", "updatedAt"]
+    },
+    "EducationSourceStatus": {
+      "title": "EducationSourceStatus",
+      "description": "Latest health and discovery snapshot for each monitored official Ugandan education portal.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sourceName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "organisation": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "url": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["ok", "partial", "failed", "blocked_by_robots"] },
+        "httpStatus": { "type": "integer" },
+        "checkedAt": { "type": "string", "maxLength": 60 },
+        "lastSuccessAt": { "type": "string", "maxLength": 60 },
+        "discoveredCount": { "type": "integer" },
+        "pdfCount": { "type": "integer" },
+        "robotsAllowed": { "type": "boolean" },
+        "accessMode": { "type": "string", "enum": ["automated", "manual_required", "portal_limited"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceId", "sourceName", "organisation", "url", "status", "checkedAt", "discoveredCount", "pdfCount", "robotsAllowed", "accessMode", "updatedAt"]
+    },
+    "EducationUpdateLog": {
+      "title": "EducationUpdateLog",
+      "description": "Immutable admin audit log of source checks, approvals, rejections, and version changes.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "relatedUpdateId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "summary", "actorId", "createdAt"]
+    },
+    "ExamItemMapping": {
+      "title": "ExamItemMapping",
+      "description": "Bidirectional Topic-to-Item and Item-to-Topic indexed examination item database record.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "examType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "paper": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "year": { "type": "integer", "minimum": 1990, "maximum": 2040 },
+        "itemNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "questionText": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "mainTopic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subtopics": { "type": "array", "maxItems": 16, "items": { "type": "string" } },
+        "competencies": { "type": "array", "maxItems": 12, "items": { "type": "string" } },
+        "commandWords": { "type": "array", "maxItems": 10, "items": { "type": "string" } },
+        "questionFormat": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "marks": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "expectedApproach": { "type": "string", "minLength": 2, "maxLength": 2500 },
+        "sourceDocument": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "sourcePage": { "type": "string", "maxLength": 40 },
+        "sourceType": { "type": "string", "enum": ["official_past_paper", "sample_assessment_paper", "verified_assessment_material", "teacher_mock"] },
+        "verificationStatus": { "type": "string", "enum": ["Verified", "Sample (Not Official UNEB)", "Pending Verification"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "classLevel", "examType", "paper", "year", "itemNumber", "questionText", "mainTopic", "questionFormat", "expectedApproach", "sourceDocument", "sourceType", "verificationStatus", "visibility", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -424,6 +533,22 @@
     "/bookmarks/{bookmarkId}": {
       "schema": { "$ref": "#/entities/QuestionBookmark" },
       "description": "Private bookmarked question bank items."
+    },
+    "/educationUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/EducationUpdate" },
+      "description": "Version-controlled official and supplementary curriculum/assessment updates."
+    },
+    "/educationSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/EducationSourceStatus" },
+      "description": "Latest monitoring health and discovery stats per official Ugandan portal."
+    },
+    "/educationUpdateLogs/{logId}": {
+      "schema": { "$ref": "#/entities/EducationUpdateLog" },
+      "description": "Immutable administrator audit trail for education update checks and verifications."
+    },
+    "/examItemMappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/ExamItemMapping" },
+      "description": "Indexed bidirectional Topic-to-Item and Item-to-Topic examination items tied to source documents and pages."
     }
   }
 }

@@ -1,4 +1,17 @@
 import type { CurriculumSnippet, SupportedLanguage, TeacherResourceType } from '../shared/curriculumData';
+import type { VerifiedTechniqueSnippet } from '../shared/itemIntelligence';
+import type {
+  ExamItemMappingSnippet,
+  ItemLookupIntent,
+} from '../shared/examItemIndex';
+import type {
+  DiscoveredDocumentCandidate,
+  DocumentPurpose,
+  EducationUpdatePromptSnippet,
+  EducationVerificationStatus,
+  SourceCheckResult,
+  UpdateChangeType,
+} from '../shared/curriculumUpdates';
 import { auth } from './firebase';
 
 export interface SourceCitation {
@@ -233,6 +246,12 @@ export function callTutorApi(
     imageMimeType?: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
     images?: ImageUploadPayload[];
     curriculumSnippets: CurriculumSnippet[];
+    verifiedTechniques?: VerifiedTechniqueSnippet[];
+    educationUpdates?: EducationUpdatePromptSnippet[];
+    examItemMappings?: ExamItemMappingSnippet[];
+    availablePaperLabels?: string[];
+    examItemIntent?: ItemLookupIntent;
+    lastCurriculumSyncDate?: string;
     useWebGrounding?: boolean;
     includeWhyGoodAnswer?: boolean;
   },
@@ -391,6 +410,12 @@ export function callAnsweringApi(
     weakPoint?: string;
     images?: ImageUploadPayload[];
     curriculumSnippets: CurriculumSnippet[];
+    verifiedTechniques?: VerifiedTechniqueSnippet[];
+    educationUpdates?: EducationUpdatePromptSnippet[];
+    examItemMappings?: ExamItemMappingSnippet[];
+    availablePaperLabels?: string[];
+    examItemIntent?: ItemLookupIntent;
+    lastCurriculumSyncDate?: string;
     techniqueNotes?: string;
     useWebGrounding?: boolean;
     includeWhyGoodAnswer?: boolean;
@@ -399,3 +424,149 @@ export function callAnsweringApi(
 ): Promise<AnsweringApiResponse> {
   return postJson<AnsweringApiResponse>('/api/answering', payload, signal);
 }
+
+// =========================================================================
+// Uganda Education Intelligence & Curriculum Update System API Helpers
+// =========================================================================
+
+export interface EducationUpdateStatusResponse {
+  sourcesMonitored: number;
+  sources: Array<{
+    id: string;
+    name: string;
+    organisation: string;
+    url: string;
+    sectionType: string;
+    priority: 'primary' | 'secondary';
+    notes: string;
+  }>;
+  scheduler: {
+    running: boolean;
+    lastRunAt: string | null;
+    lastSuccessfulRunAt: string | null;
+    mode: string;
+    intervalHours: number;
+    limitationNote: string;
+  };
+  lastResults: SourceCheckResult[];
+}
+
+export interface EducationUpdateCheckResponse {
+  checkedAt: string;
+  results: SourceCheckResult[];
+  totalDiscovered: number;
+  totalPdfs: number;
+  succeeded: number;
+  failed: number;
+  newCandidates: DiscoveredDocumentCandidate[];
+  scheduler: {
+    mode: string;
+    intervalHours: number;
+    limitationNote: string;
+  };
+}
+
+export interface AnalyzedEducationDocumentResponse {
+  isDuplicate: boolean;
+  message?: string;
+  contentHash: string;
+  title?: string;
+  sourceOrganisation?: string;
+  publicationDate?: string;
+  curriculumVersion?: string;
+  educationLevel?: 'Lower Secondary' | 'Upper Secondary' | 'Both Secondary Levels' | 'Primary' | 'General';
+  subjects?: string[];
+  topics?: string[];
+  applicableAssessmentPeriod?: string;
+  documentPurpose?: DocumentPurpose;
+  changeType?: UpdateChangeType;
+  extractedSummary?: string;
+  changeSummary?: string;
+  answeringMethodNotes?: string;
+  affectsStudents?: boolean;
+  isOcrUsed?: boolean;
+  rawExcerpt?: string;
+  suggestedVerificationStatus?: EducationVerificationStatus;
+  conflictFlag?: boolean;
+  conflictNote?: string;
+}
+
+export async function getEducationUpdateStatusApi(
+  signal?: AbortSignal
+): Promise<EducationUpdateStatusResponse> {
+  const res = await fetch('/api/education-updates/status', { signal });
+  if (!res.ok) {
+    throw new ApiError('Could not load update monitor status.', res.status, false, 'SERVER_ERROR');
+  }
+  return (await res.json()) as EducationUpdateStatusResponse;
+}
+
+export function checkEducationUpdatesApi(
+  knownUrls: string[],
+  signal?: AbortSignal
+): Promise<EducationUpdateCheckResponse> {
+  return postJson<EducationUpdateCheckResponse>('/api/education-updates/check', { knownUrls }, signal);
+}
+
+export function analyzeEducationDocumentApi(
+  payload: {
+    sourceId?: string;
+    sourceOrganisation?: string;
+    sourceUrl?: string;
+    documentUrl?: string;
+    titleHint?: string;
+    uploadedBase64?: string;
+    uploadedMimeType?: 'application/pdf' | 'text/plain';
+    rawText?: string;
+    knownHashes?: string[];
+    previousSummary?: string;
+    isTeacherSupplementary?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<AnalyzedEducationDocumentResponse> {
+  return postJson<AnalyzedEducationDocumentResponse>('/api/education-updates/analyze', payload, signal);
+}
+
+// =========================================================================
+// Topic-to-Item & Item-to-Topic Exam Paper Extraction API Helper
+// =========================================================================
+
+export interface ExtractedExamItemDraft {
+  itemNumber: string;
+  sourcePage: string;
+  questionText: string;
+  mainTopic: string;
+  subtopics: string[];
+  competencies: string[];
+  commandWords: string[];
+  questionFormat: string;
+  marks: number | null;
+  expectedApproach: string;
+}
+
+export interface ExtractExamItemsResponse {
+  detectedPaperTitle: string;
+  extractionNote: string;
+  items: ExtractedExamItemDraft[];
+  modelUsed?: string;
+}
+
+export function extractExamItemsApi(
+  payload: {
+    subject: string;
+    classLevel: string;
+    examType: string;
+    paper: string;
+    year: number;
+    sourceDocument: string;
+    rawText?: string;
+    documentBase64?: string;
+    documentMimeType?: 'application/pdf';
+    images?: ImageUploadPayload[];
+  },
+  signal?: AbortSignal
+): Promise<ExtractExamItemsResponse> {
+  return postJson<ExtractExamItemsResponse>('/api/exam-items/extract', payload, signal);
+}
+
+

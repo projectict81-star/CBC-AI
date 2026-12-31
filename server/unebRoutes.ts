@@ -6,6 +6,10 @@ import {
   buildSubjectIntelligenceDirective,
   detectSubjectsFromText,
 } from '../src/shared/subjectIntelligence.ts';
+import {
+  buildTopicItemIntelligenceBlock,
+  detectTopicItemQueryIntent,
+} from '../src/shared/examItemIndex.ts';
 
 export interface UnebRouteDeps {
   ai: GoogleGenAI;
@@ -35,6 +39,42 @@ const UnebMasterRequestSchema = z.object({
   documentBase64: z.string().max(10_500_000).optional(),
   documentMimeType: z.literal('application/pdf').optional(),
   documentName: z.string().max(160).optional(),
+  examItemMappings: z
+    .array(
+      z.object({
+        id: z.string().max(128),
+        subject: z.string().max(80),
+        classLevel: z.string().max(20),
+        examType: z.string().max(80),
+        paper: z.string().max(60),
+        year: z.number().int().min(1990).max(2040),
+        itemNumber: z.string().max(40),
+        questionText: z.string().max(4000),
+        mainTopic: z.string().max(160),
+        subtopics: z.array(z.string().max(120)).max(16).default([]),
+        competencies: z.array(z.string().max(180)).max(12).default([]),
+        commandWords: z.array(z.string().max(40)).max(10).default([]),
+        questionFormat: z.string().max(80),
+        marks: z.number().int().min(0).max(200).nullable().optional(),
+        expectedApproach: z.string().max(2500),
+        sourceDocument: z.string().max(240),
+        sourcePage: z.string().max(40).optional(),
+        sourceType: z.enum([
+          'official_past_paper',
+          'sample_assessment_paper',
+          'verified_assessment_material',
+          'teacher_mock',
+        ]),
+        verificationStatus: z.enum([
+          'Verified',
+          'Sample (Not Official UNEB)',
+          'Pending Verification',
+        ]),
+      })
+    )
+    .max(10)
+    .default([]),
+  availablePaperLabels: z.array(z.string().max(220)).max(20).default([]),
 });
 
 const ExamGenerateSchema = z.object({
@@ -195,6 +235,16 @@ export function registerUnebRoutes(app: Express, deps: UnebRouteDeps): void {
         classLevel: data.classLevel,
         hasImages: hasImages || hasPdf,
         includeWhyGoodAnswer: data.mode === 'LEARN MODE',
+        marks: data.marksHint ?? null,
+      });
+      const itemQueryIntent = detectTopicItemQueryIntent(data.questionText || data.topicHint).intent;
+      const topicItemBlock = buildTopicItemIntelligenceBlock({
+        queryText: data.questionText || data.topicHint,
+        subjectHint: effectiveSubject,
+        classLevel: data.classLevel,
+        examItemMappings: data.examItemMappings,
+        availablePaperLabels: data.availablePaperLabels,
+        intentOverride: itemQueryIntent,
       });
 
       const contentParts: Array<Record<string, unknown>> = [];
@@ -240,6 +290,8 @@ ${hasImages ? `\nAttached ${data.images!.length} exam page image(s). Transcribe 
         !hasImages &&
         !hasPdf &&
         !data.studentAttempt?.trim() &&
+        data.examItemMappings.length === 0 &&
+        itemQueryIntent === 'general' &&
         data.mode !== 'PRACTICE MODE';
 
       const cacheKey = isCacheable
@@ -266,6 +318,7 @@ ${hasImages ? `\nAttached ${data.images!.length} exam page image(s). Transcribe 
           input: contentParts,
           system_instruction: `You are UNEB Examination Master, an expert Ugandan Competency-Based Curriculum (CBC / NLSC) educator covering P1–P7, S1–S4, and S5–S6.
 ${subjectDirective}
+${topicItemBlock}
 
 ${modeInstruction}
 

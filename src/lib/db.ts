@@ -23,6 +23,21 @@ import type {
   TeacherResourceType,
   UserRole,
 } from '../shared/curriculumData';
+import type {
+  DocumentLifecycleStatus,
+  DocumentPurpose,
+  EducationUpdatePromptSnippet,
+  EducationVerificationStatus,
+  SourceAccessMode,
+  UpdateChangeType,
+} from '../shared/curriculumUpdates';
+import type {
+  ExamItemMappingSnippet,
+  ExamItemSourceType,
+  ExamItemVerificationStatus,
+} from '../shared/examItemIndex';
+import { BUNDLED_SAMPLE_EXAM_ITEMS } from '../shared/examItemIndex';
+import { readOffline, writeOffline } from './offlineStore';
 
 export interface UserProfileRecord {
   uid: string;
@@ -790,6 +805,12 @@ export interface AnsweringTechniqueRecord {
   classLevel: string;
   topic: string;
   learningOutcome?: string;
+  curriculumVersion?: string;
+  assessmentFormat?: string;
+  itemNumber?: string;
+  itemType?: string;
+  questionStructure?: string;
+  exampleQuestion?: string;
   commandWord: string;
   answeringApproach: string;
   sentenceStarters?: string[];
@@ -823,6 +844,78 @@ export async function listAnsweringTechniques(): Promise<AnsweringTechniqueRecor
   }
 }
 
+export function matchVerifiedTechniques(
+  techniques: AnsweringTechniqueRecord[],
+  opts: { subject: string; classLevel?: string; queryText: string; commandWord?: string }
+): Array<{
+  subject: string;
+  classLevel: string;
+  topic: string;
+  commandWord: string;
+  answeringApproach: string;
+  commonMistakes?: string;
+  markingGuide?: string;
+  sourceDocument?: string;
+  sourcePage?: string;
+  verificationStatus: string;
+  curriculumVersion?: string;
+  assessmentFormat?: string;
+  itemNumber?: string;
+  itemType?: string;
+  questionStructure?: string;
+  exampleQuestion?: string;
+}> {
+  if (!techniques.length) return [];
+  const subNorm = opts.subject.toLowerCase().trim();
+  const qNorm = opts.queryText.toLowerCase();
+  const cmdNorm = (opts.commandWord || '').toUpperCase().trim();
+  const qWords = qNorm
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4);
+
+  const scored = techniques
+    .map((t) => {
+      const tSub = t.subject.toLowerCase();
+      let score = 0;
+      if (tSub === subNorm || tSub.includes(subNorm) || subNorm.includes(tSub)) score += 6;
+      if (score === 0) return { t, score: 0 };
+
+      if (t.verificationStatus === 'Verified') score += 3;
+      if (opts.classLevel && t.classLevel.toLowerCase() === opts.classLevel.toLowerCase()) score += 2;
+      if (cmdNorm && t.commandWord.toUpperCase() === cmdNorm) score += 3;
+      if (t.itemNumber && qNorm.includes(t.itemNumber.toLowerCase())) score += 6;
+      if (t.itemType && qNorm.includes(t.itemType.toLowerCase().slice(0, 12))) score += 4;
+      const blob = `${t.topic} ${t.itemType || ''} ${t.assessmentFormat || ''} ${t.answeringApproach}`.toLowerCase();
+      for (const w of qWords.slice(0, 12)) {
+        if (blob.includes(w)) score += 1;
+      }
+      return { t, score };
+    })
+    .filter((x) => x.score >= 6)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+
+  return scored.map(({ t }) => ({
+    subject: clip(t.subject, 80),
+    classLevel: clip(t.classLevel, 20),
+    topic: clip(t.topic, 160),
+    commandWord: clip(t.commandWord, 40),
+    answeringApproach: clip(t.answeringApproach, 1600),
+    ...(t.commonMistakes ? { commonMistakes: clip(t.commonMistakes, 600) } : {}),
+    ...(t.markingGuide ? { markingGuide: clip(t.markingGuide, 600) } : {}),
+    ...(t.sourceDocument ? { sourceDocument: clip(t.sourceDocument, 200) } : {}),
+    ...(t.sourcePage ? { sourcePage: clip(t.sourcePage, 60) } : {}),
+    verificationStatus: t.verificationStatus,
+    ...(t.curriculumVersion ? { curriculumVersion: clip(t.curriculumVersion, 120) } : {}),
+    ...(t.assessmentFormat ? { assessmentFormat: clip(t.assessmentFormat, 160) } : {}),
+    ...(t.itemNumber ? { itemNumber: clip(t.itemNumber, 40) } : {}),
+    ...(t.itemType ? { itemType: clip(t.itemType, 120) } : {}),
+    ...(t.questionStructure ? { questionStructure: clip(t.questionStructure, 600) } : {}),
+    ...(t.exampleQuestion ? { exampleQuestion: clip(t.exampleQuestion, 600) } : {}),
+  }));
+}
+
 export async function saveAnsweringTechnique(
   uid: string,
   input: Omit<AnsweringTechniqueRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
@@ -844,6 +937,12 @@ export async function saveAnsweringTechnique(
       updatedAt: serverTimestamp(),
     };
     if (input.learningOutcome?.trim()) payload.learningOutcome = clip(input.learningOutcome, 800);
+    if (input.curriculumVersion?.trim()) payload.curriculumVersion = clip(input.curriculumVersion, 120);
+    if (input.assessmentFormat?.trim()) payload.assessmentFormat = clip(input.assessmentFormat, 160);
+    if (input.itemNumber?.trim()) payload.itemNumber = clip(input.itemNumber, 40);
+    if (input.itemType?.trim()) payload.itemType = clip(input.itemType, 120);
+    if (input.questionStructure?.trim()) payload.questionStructure = clip(input.questionStructure, 1200);
+    if (input.exampleQuestion?.trim()) payload.exampleQuestion = clip(input.exampleQuestion, 1500);
     if (input.sentenceStarters && input.sentenceStarters.length > 0) {
       payload.sentenceStarters = input.sentenceStarters
         .map((s) => clip(s, 200))
@@ -1426,4 +1525,615 @@ export async function removeBookmark(id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `bookmarks/${id}`);
   }
 }
+
+// =========================================================================
+// Uganda Education Intelligence & Curriculum Update System Collections
+// =========================================================================
+
+export interface EducationUpdateRecord {
+  id: string;
+  sourceId: string;
+  sourceOrganisation: string;
+  sourceUrl: string;
+  documentUrl?: string;
+  title: string;
+  contentHash: string;
+  publicationDate?: string;
+  lastCheckedDate?: string;
+  curriculumVersion?: string;
+  educationLevel: 'Lower Secondary' | 'Upper Secondary' | 'Both Secondary Levels' | 'Primary' | 'General';
+  subjects?: string[];
+  topics?: string[];
+  applicableAssessmentPeriod?: string;
+  documentPurpose: DocumentPurpose;
+  changeType: UpdateChangeType;
+  documentStatus: DocumentLifecycleStatus;
+  versionNumber: number;
+  previousVersionId?: string;
+  verificationStatus: EducationVerificationStatus;
+  extractedSummary: string;
+  changeSummary?: string;
+  answeringMethodNotes?: string;
+  rawExcerpt?: string;
+  isOcrUsed: boolean;
+  affectsStudents: boolean;
+  conflictFlag: boolean;
+  conflictNote?: string;
+  ownerId: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface EducationSourceStatusRecord {
+  sourceId: string;
+  sourceName: string;
+  organisation: string;
+  url: string;
+  status: 'ok' | 'partial' | 'failed' | 'blocked_by_robots';
+  httpStatus?: number | null;
+  checkedAt: string;
+  lastSuccessAt?: string;
+  discoveredCount: number;
+  pdfCount: number;
+  robotsAllowed: boolean;
+  accessMode: SourceAccessMode;
+  errorMessage?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface EducationUpdateLogRecord {
+  id: string;
+  action: string;
+  summary: string;
+  actorId: string;
+  relatedUpdateId?: string;
+  createdAt?: Timestamp | null;
+}
+
+const PUBLIC_VISIBLE_STATUSES: EducationVerificationStatus[] = [
+  'Officially verified',
+  'Supplementary teacher guidance',
+  'Historical information',
+];
+
+export async function listPublicEducationUpdates(): Promise<EducationUpdateRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'educationUpdates'),
+      where('verificationStatus', 'in', PUBLIC_VISIBLE_STATUSES),
+      limit(120)
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<EducationUpdateRecord, 'id'>),
+    }));
+    // Sync locally for offline AI retrieval
+    writeOffline(
+      'verified_education_updates',
+      rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        sourceOrganisation: r.sourceOrganisation,
+        sourceUrl: r.sourceUrl,
+        publicationDate: r.publicationDate || 'Not stated',
+        curriculumVersion: r.curriculumVersion || 'Uganda Secondary CBC',
+        educationLevel: r.educationLevel,
+        subjects: r.subjects || [],
+        applicableAssessmentPeriod: r.applicableAssessmentPeriod || 'Current',
+        documentPurpose: r.documentPurpose,
+        changeType: r.changeType,
+        verificationStatus: r.verificationStatus,
+        documentStatus: r.documentStatus,
+        extractedSummary: r.extractedSummary,
+        answeringMethodNotes: r.answeringMethodNotes || '',
+      }))
+    );
+    return rows;
+  } catch {
+    // Graceful offline fallback using cached verified updates
+    const cached = readOffline<EducationUpdatePromptSnippet[]>('verified_education_updates', []);
+    return cached.map((c) => ({
+      id: c.id,
+      sourceId: 'offline-cache',
+      sourceOrganisation: c.sourceOrganisation,
+      sourceUrl: c.sourceUrl,
+      title: c.title,
+      contentHash: 'offline_cached',
+      publicationDate: c.publicationDate,
+      curriculumVersion: c.curriculumVersion,
+      educationLevel: c.educationLevel as EducationUpdateRecord['educationLevel'],
+      subjects: c.subjects,
+      applicableAssessmentPeriod: c.applicableAssessmentPeriod,
+      documentPurpose: c.documentPurpose,
+      changeType: c.changeType,
+      documentStatus: c.documentStatus,
+      versionNumber: 1,
+      verificationStatus: c.verificationStatus,
+      extractedSummary: c.extractedSummary,
+      answeringMethodNotes: c.answeringMethodNotes,
+      isOcrUsed: false,
+      affectsStudents: true,
+      conflictFlag: false,
+      ownerId: 'cache',
+    }));
+  }
+}
+
+export async function listAllEducationUpdatesAdmin(): Promise<EducationUpdateRecord[]> {
+  try {
+    const q = query(collection(db, 'educationUpdates'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<EducationUpdateRecord, 'id'>),
+      }))
+      .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'educationUpdates');
+  }
+}
+
+export async function saveEducationUpdate(
+  uid: string,
+  input: Omit<EducationUpdateRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const id = makeId('edu');
+  const path = `educationUpdates/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      sourceId: clip(input.sourceId, 60),
+      sourceOrganisation: clip(input.sourceOrganisation, 180),
+      sourceUrl: safeExternalUrl(input.sourceUrl) || 'https://ncdc.go.ug/',
+      title: clip(input.title, 200),
+      contentHash: clip(input.contentHash, 80),
+      educationLevel: input.educationLevel,
+      documentPurpose: input.documentPurpose,
+      changeType: input.changeType,
+      documentStatus: input.documentStatus,
+      versionNumber: Math.max(1, Math.min(500, Math.round(input.versionNumber || 1))),
+      verificationStatus: input.verificationStatus,
+      extractedSummary: clip(input.extractedSummary || 'No summary extracted yet.', 2500),
+      isOcrUsed: Boolean(input.isOcrUsed),
+      affectsStudents: Boolean(input.affectsStudents),
+      conflictFlag: Boolean(input.conflictFlag),
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (input.documentUrl?.trim()) {
+      const safe = safeExternalUrl(input.documentUrl);
+      if (safe) payload.documentUrl = clip(safe, 800);
+    }
+    if (input.publicationDate?.trim()) payload.publicationDate = clip(input.publicationDate, 60);
+    if (input.lastCheckedDate?.trim()) payload.lastCheckedDate = clip(input.lastCheckedDate, 60);
+    if (input.curriculumVersion?.trim()) payload.curriculumVersion = clip(input.curriculumVersion, 120);
+    if (input.subjects?.length) {
+      payload.subjects = input.subjects.map((s) => clip(s, 80)).filter(Boolean).slice(0, 16);
+    }
+    if (input.topics?.length) {
+      payload.topics = input.topics.map((t) => clip(t, 120)).filter(Boolean).slice(0, 16);
+    }
+    if (input.applicableAssessmentPeriod?.trim()) {
+      payload.applicableAssessmentPeriod = clip(input.applicableAssessmentPeriod, 80);
+    }
+    if (input.previousVersionId?.trim()) payload.previousVersionId = clip(input.previousVersionId, 128);
+    if (input.changeSummary?.trim()) payload.changeSummary = clip(input.changeSummary, 1500);
+    if (input.answeringMethodNotes?.trim()) payload.answeringMethodNotes = clip(input.answeringMethodNotes, 2000);
+    if (input.rawExcerpt?.trim()) payload.rawExcerpt = clip(input.rawExcerpt, 3500);
+    if (input.conflictNote?.trim()) payload.conflictNote = clip(input.conflictNote, 600);
+
+    await setDoc(doc(db, 'educationUpdates', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateEducationUpdate(
+  id: string,
+  patch: Partial<Omit<EducationUpdateRecord, 'id' | 'sourceId' | 'ownerId' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `educationUpdates/${id}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.sourceOrganisation !== undefined) payload.sourceOrganisation = clip(patch.sourceOrganisation, 180);
+    if (patch.sourceUrl !== undefined) payload.sourceUrl = safeExternalUrl(patch.sourceUrl) || 'https://ncdc.go.ug/';
+    if (patch.documentUrl !== undefined && patch.documentUrl.trim()) {
+      const safe = safeExternalUrl(patch.documentUrl);
+      if (safe) payload.documentUrl = clip(safe, 800);
+    }
+    if (patch.title !== undefined) payload.title = clip(patch.title, 200);
+    if (patch.contentHash !== undefined) payload.contentHash = clip(patch.contentHash, 80);
+    if (patch.publicationDate !== undefined) payload.publicationDate = clip(patch.publicationDate, 60);
+    if (patch.lastCheckedDate !== undefined) payload.lastCheckedDate = clip(patch.lastCheckedDate, 60);
+    if (patch.curriculumVersion !== undefined) payload.curriculumVersion = clip(patch.curriculumVersion, 120);
+    if (patch.educationLevel !== undefined) payload.educationLevel = patch.educationLevel;
+    if (patch.subjects !== undefined) payload.subjects = patch.subjects.map((s) => clip(s, 80)).slice(0, 16);
+    if (patch.topics !== undefined) payload.topics = patch.topics.map((t) => clip(t, 120)).slice(0, 16);
+    if (patch.applicableAssessmentPeriod !== undefined) {
+      payload.applicableAssessmentPeriod = clip(patch.applicableAssessmentPeriod, 80);
+    }
+    if (patch.documentPurpose !== undefined) payload.documentPurpose = patch.documentPurpose;
+    if (patch.changeType !== undefined) payload.changeType = patch.changeType;
+    if (patch.documentStatus !== undefined) payload.documentStatus = patch.documentStatus;
+    if (patch.versionNumber !== undefined) payload.versionNumber = Math.max(1, Math.min(500, Math.round(patch.versionNumber)));
+    if (patch.previousVersionId !== undefined) payload.previousVersionId = clip(patch.previousVersionId, 128);
+    if (patch.verificationStatus !== undefined) payload.verificationStatus = patch.verificationStatus;
+    if (patch.extractedSummary !== undefined) payload.extractedSummary = clip(patch.extractedSummary, 2500);
+    if (patch.changeSummary !== undefined) payload.changeSummary = clip(patch.changeSummary, 1500);
+    if (patch.answeringMethodNotes !== undefined) payload.answeringMethodNotes = clip(patch.answeringMethodNotes, 2000);
+    if (patch.rawExcerpt !== undefined) payload.rawExcerpt = clip(patch.rawExcerpt, 3500);
+    if (patch.isOcrUsed !== undefined) payload.isOcrUsed = Boolean(patch.isOcrUsed);
+    if (patch.affectsStudents !== undefined) payload.affectsStudents = Boolean(patch.affectsStudents);
+    if (patch.conflictFlag !== undefined) payload.conflictFlag = Boolean(patch.conflictFlag);
+    if (patch.conflictNote !== undefined) payload.conflictNote = clip(patch.conflictNote, 600);
+
+    await updateDoc(doc(db, 'educationUpdates', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteEducationUpdate(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'educationUpdates', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `educationUpdates/${id}`);
+  }
+}
+
+export async function listEducationSourceStatuses(): Promise<EducationSourceStatusRecord[]> {
+  try {
+    const q = query(collection(db, 'educationSources'), limit(30));
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => d.data() as EducationSourceStatusRecord);
+    const lastOk = rows
+      .map((r) => r.lastSuccessAt || '')
+      .filter(Boolean)
+      .sort()
+      .reverse()[0];
+    if (lastOk) {
+      writeOffline('education_sync_meta', { lastSuccessfulCheck: lastOk, updatedAt: Date.now() });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertEducationSourceStatus(
+  record: Omit<EducationSourceStatusRecord, 'updatedAt'>
+): Promise<void> {
+  const id = record.sourceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60);
+  const path = `educationSources/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      sourceId: id,
+      sourceName: clip(record.sourceName, 120),
+      organisation: clip(record.organisation, 180),
+      url: safeExternalUrl(record.url) || 'https://ncdc.go.ug/',
+      status: record.status,
+      checkedAt: clip(record.checkedAt, 60),
+      discoveredCount: Math.max(0, Math.min(5000, Math.round(record.discoveredCount || 0))),
+      pdfCount: Math.max(0, Math.min(5000, Math.round(record.pdfCount || 0))),
+      robotsAllowed: Boolean(record.robotsAllowed),
+      accessMode: record.accessMode,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof record.httpStatus === 'number' && record.httpStatus >= 100 && record.httpStatus <= 599) {
+      payload.httpStatus = Math.round(record.httpStatus);
+    }
+    if (record.lastSuccessAt?.trim()) payload.lastSuccessAt = clip(record.lastSuccessAt, 60);
+    if (record.errorMessage?.trim()) payload.errorMessage = clip(record.errorMessage, 500);
+    await setDoc(doc(db, 'educationSources', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listEducationUpdateLogsAdmin(): Promise<EducationUpdateLogRecord[]> {
+  try {
+    const q = query(collection(db, 'educationUpdateLogs'), orderBy('createdAt', 'desc'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<EducationUpdateLogRecord, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'educationUpdateLogs');
+  }
+}
+
+export async function logEducationUpdateAction(
+  actorId: string,
+  action: string,
+  summary: string,
+  relatedUpdateId?: string
+): Promise<void> {
+  const id = makeId('log');
+  try {
+    const payload: Record<string, unknown> = {
+      action: clip(action, 80),
+      summary: clip(summary, 600),
+      actorId,
+      createdAt: serverTimestamp(),
+    };
+    if (relatedUpdateId?.trim()) payload.relatedUpdateId = clip(relatedUpdateId, 128);
+    await setDoc(doc(db, 'educationUpdateLogs', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `educationUpdateLogs/${id}`);
+  }
+}
+
+/**
+ * Full-text & metadata RAG matcher connecting verified Uganda Education Updates
+ * directly to Student AI and Subject Answering Coach.
+ * Respects historical vs current curriculum questions!
+ */
+export function matchVerifiedEducationUpdates(
+  updates: EducationUpdateRecord[],
+  opts: { subject: string; classLevel?: string; queryText: string }
+): EducationUpdatePromptSnippet[] {
+  if (!updates.length) return [];
+  const wantsHistorical =
+    /\b(old\s+(syllabus|curriculum|o[\s-]?level|a[\s-]?level)|pre[\s-]?cbc|former\s+curriculum|historical|past\s+format|201[0-9]|202[0-2])\b/i.test(
+      opts.queryText
+    );
+  const subNorm = opts.subject.toLowerCase().trim();
+  const cls = (opts.classLevel || '').toUpperCase();
+  const isLower = ['S1', 'S2', 'S3', 'S4'].includes(cls);
+  const isUpper = ['S5', 'S6'].includes(cls);
+  const qWords = opts.queryText
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4);
+
+  const scored = updates
+    .filter((u) => {
+      if (u.documentStatus === 'rejected') return false;
+      if (u.verificationStatus === 'Awaiting verification' || u.verificationStatus === 'Unverified information') {
+        return false;
+      }
+      if (!wantsHistorical && u.documentStatus === 'superseded' && u.verificationStatus === 'Historical information') {
+        return false;
+      }
+      if (u.documentPurpose === 'Administrative Announcement' && !u.affectsStudents) {
+        return false;
+      }
+      return true;
+    })
+    .map((u) => {
+      let score = 0;
+      const subjects = (u.subjects || []).map((s) => s.toLowerCase());
+      if (subjects.some((s) => s === subNorm || s.includes(subNorm) || subNorm.includes(s))) score += 7;
+      if (subjects.length === 0 && u.documentPurpose !== 'Administrative Announcement') score += 2;
+
+      if (isLower && (u.educationLevel === 'Lower Secondary' || u.educationLevel === 'Both Secondary Levels')) {
+        score += 3;
+      }
+      if (isUpper && (u.educationLevel === 'Upper Secondary' || u.educationLevel === 'Both Secondary Levels')) {
+        score += 3;
+      }
+
+      if (wantsHistorical && u.verificationStatus === 'Historical information') score += 8;
+      if (!wantsHistorical && u.verificationStatus === 'Officially verified' && u.documentStatus === 'current') {
+        score += 6;
+      }
+      if (u.verificationStatus === 'Supplementary teacher guidance') score += 2;
+
+      const blob = `${u.title} ${(u.topics || []).join(' ')} ${u.extractedSummary} ${u.answeringMethodNotes || ''}`.toLowerCase();
+      for (const w of qWords.slice(0, 14)) {
+        if (blob.includes(w)) score += 1;
+      }
+      return { u, score };
+    })
+    .filter((x) => x.score >= 6)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+
+  return scored.map(({ u }) => ({
+    id: u.id,
+    title: clip(u.title, 200),
+    sourceOrganisation: clip(u.sourceOrganisation, 180),
+    sourceUrl: safeExternalUrl(u.documentUrl || u.sourceUrl) || 'https://ncdc.go.ug/',
+    publicationDate: u.publicationDate || 'Not stated',
+    curriculumVersion: u.curriculumVersion || 'Uganda Secondary CBC',
+    educationLevel: u.educationLevel,
+    subjects: u.subjects || [],
+    applicableAssessmentPeriod: u.applicableAssessmentPeriod || 'Current',
+    documentPurpose: u.documentPurpose,
+    changeType: u.changeType,
+    verificationStatus: u.verificationStatus,
+    documentStatus: u.documentStatus,
+    extractedSummary: clip(u.extractedSummary, 1000),
+    answeringMethodNotes: u.answeringMethodNotes ? clip(u.answeringMethodNotes, 900) : undefined,
+  }));
+}
+
+// =========================================================================
+// Bidirectional Topic-to-Item & Item-to-Topic Examination Item Index
+// =========================================================================
+
+export interface ExamItemMappingRecord extends ExamItemMappingSnippet {
+  visibility: 'public' | 'private';
+  ownerId: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export async function listExamItemMappings(): Promise<ExamItemMappingRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'examItemMappings'),
+      where('visibility', '==', 'public'),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    const docs = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ExamItemMappingRecord, 'id'>),
+      subtopics: Array.isArray(d.data().subtopics) ? d.data().subtopics : [],
+      competencies: Array.isArray(d.data().competencies) ? d.data().competencies : [],
+      commandWords: Array.isArray(d.data().commandWords) ? d.data().commandWords : [],
+    }));
+    writeOffline('exam_item_mappings', docs);
+    return docs;
+  } catch {
+    return readOffline<ExamItemMappingRecord[]>('exam_item_mappings', []);
+  }
+}
+
+export function mergeExamItemIndex(
+  cloudRecords: ExamItemMappingRecord[]
+): ExamItemMappingSnippet[] {
+  const byId = new Map<string, ExamItemMappingSnippet>();
+  for (const sample of BUNDLED_SAMPLE_EXAM_ITEMS) {
+    byId.set(sample.id, sample);
+  }
+  const offlineRecords = readOffline<ExamItemMappingRecord[]>('exam_item_mappings', []);
+  for (const rec of offlineRecords) {
+    byId.set(rec.id, rec);
+  }
+  for (const rec of cloudRecords) {
+    byId.set(rec.id, rec);
+  }
+  return Array.from(byId.values());
+}
+
+export async function saveExamItemMapping(
+  uid: string,
+  input: {
+    subject: string;
+    classLevel: string;
+    examType: string;
+    paper: string;
+    year: number;
+    itemNumber: string;
+    questionText: string;
+    mainTopic: string;
+    subtopics?: string[];
+    competencies?: string[];
+    commandWords?: string[];
+    questionFormat: string;
+    marks?: number | null;
+    expectedApproach: string;
+    sourceDocument: string;
+    sourcePage?: string;
+    sourceType: ExamItemSourceType;
+    verificationStatus: ExamItemVerificationStatus;
+    visibility?: 'public' | 'private';
+  }
+): Promise<string> {
+  const id = makeId('exi');
+  const path = `examItemMappings/${id}`;
+  try {
+    const cleanMarks =
+      typeof input.marks === 'number' && Number.isFinite(input.marks)
+        ? Math.max(0, Math.min(200, Math.round(input.marks)))
+        : null;
+    const payload: Record<string, unknown> = {
+      subject: clip(input.subject, 80),
+      classLevel: clip(input.classLevel, 20),
+      examType: clip(input.examType, 80) || 'UCE CBC',
+      paper: clip(input.paper, 60) || 'Paper 1',
+      year: Math.max(1990, Math.min(2040, Math.round(input.year || new Date().getFullYear()))),
+      itemNumber: clip(input.itemNumber, 40),
+      questionText: clip(input.questionText, 4000),
+      mainTopic: clip(input.mainTopic, 160),
+      subtopics: (input.subtopics || []).map((s) => clip(s, 120)).filter(Boolean).slice(0, 16),
+      competencies: (input.competencies || []).map((s) => clip(s, 180)).filter(Boolean).slice(0, 12),
+      commandWords: (input.commandWords || []).map((s) => clip(s, 40).toUpperCase()).filter(Boolean).slice(0, 10),
+      questionFormat: clip(input.questionFormat, 80) || 'Structured',
+      expectedApproach: clip(input.expectedApproach, 2500),
+      sourceDocument: clip(input.sourceDocument, 240),
+      sourceType: input.sourceType,
+      verificationStatus: input.verificationStatus,
+      visibility: input.visibility || 'public',
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanMarks !== null) payload.marks = cleanMarks;
+    if (input.sourcePage?.trim()) payload.sourcePage = clip(input.sourcePage, 40);
+
+    await setDoc(doc(db, 'examItemMappings', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateExamItemMapping(
+  id: string,
+  patch: Partial<{
+    subject: string;
+    classLevel: string;
+    examType: string;
+    paper: string;
+    year: number;
+    itemNumber: string;
+    questionText: string;
+    mainTopic: string;
+    subtopics: string[];
+    competencies: string[];
+    commandWords: string[];
+    questionFormat: string;
+    marks: number | null;
+    expectedApproach: string;
+    sourceDocument: string;
+    sourcePage: string;
+    sourceType: ExamItemSourceType;
+    verificationStatus: ExamItemVerificationStatus;
+    visibility: 'public' | 'private';
+  }>
+): Promise<void> {
+  const path = `examItemMappings/${id}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.subject !== undefined) payload.subject = clip(patch.subject, 80);
+    if (patch.classLevel !== undefined) payload.classLevel = clip(patch.classLevel, 20);
+    if (patch.examType !== undefined) payload.examType = clip(patch.examType, 80);
+    if (patch.paper !== undefined) payload.paper = clip(patch.paper, 60);
+    if (patch.year !== undefined) payload.year = Math.max(1990, Math.min(2040, Math.round(patch.year)));
+    if (patch.itemNumber !== undefined) payload.itemNumber = clip(patch.itemNumber, 40);
+    if (patch.questionText !== undefined) payload.questionText = clip(patch.questionText, 4000);
+    if (patch.mainTopic !== undefined) payload.mainTopic = clip(patch.mainTopic, 160);
+    if (patch.subtopics !== undefined) {
+      payload.subtopics = patch.subtopics.map((s) => clip(s, 120)).filter(Boolean).slice(0, 16);
+    }
+    if (patch.competencies !== undefined) {
+      payload.competencies = patch.competencies.map((s) => clip(s, 180)).filter(Boolean).slice(0, 12);
+    }
+    if (patch.commandWords !== undefined) {
+      payload.commandWords = patch.commandWords.map((s) => clip(s, 40).toUpperCase()).filter(Boolean).slice(0, 10);
+    }
+    if (patch.questionFormat !== undefined) payload.questionFormat = clip(patch.questionFormat, 80);
+    if (patch.marks !== undefined) {
+      payload.marks =
+        patch.marks === null ? null : Math.max(0, Math.min(200, Math.round(patch.marks)));
+    }
+    if (patch.expectedApproach !== undefined) payload.expectedApproach = clip(patch.expectedApproach, 2500);
+    if (patch.sourceDocument !== undefined) payload.sourceDocument = clip(patch.sourceDocument, 240);
+    if (patch.sourcePage !== undefined) payload.sourcePage = clip(patch.sourcePage, 40);
+    if (patch.sourceType !== undefined) payload.sourceType = patch.sourceType;
+    if (patch.verificationStatus !== undefined) payload.verificationStatus = patch.verificationStatus;
+    if (patch.visibility !== undefined) payload.visibility = patch.visibility;
+    await updateDoc(doc(db, 'examItemMappings', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteExamItemMapping(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'examItemMappings', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `examItemMappings/${id}`);
+  }
+}
+
+
 

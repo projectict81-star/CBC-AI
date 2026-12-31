@@ -5,9 +5,17 @@ import {
   createOrUpdateUserProfile,
   getUserProfile,
   listCurriculumDocs,
+  listEducationSourceStatuses,
+  listExamItemMappings,
+  listPublicEducationUpdates,
+  mergeExamItemIndex,
   type CurriculumDocRecord,
+  type EducationUpdateRecord,
+  type ExamItemMappingRecord,
   type UserProfileRecord,
 } from './db';
+import type { ExamItemMappingSnippet } from '../shared/examItemIndex';
+import { readOffline } from './offlineStore';
 import type { EducationLevel, SupportedLanguage, UserRole } from '../shared/curriculumData';
 import { formatAuthError } from './security';
 
@@ -21,6 +29,12 @@ interface AuthContextValue {
   isAdmin: boolean;
   curriculumDocs: CurriculumDocRecord[];
   refreshCurriculumDocs: () => Promise<void>;
+  educationUpdates: EducationUpdateRecord[];
+  lastCurriculumSyncDate: string | null;
+  refreshEducationUpdates: () => Promise<void>;
+  examItemMappings: ExamItemMappingSnippet[];
+  cloudExamItemRecords: ExamItemMappingRecord[];
+  refreshExamItemMappings: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
@@ -44,6 +58,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [curriculumDocs, setCurriculumDocs] = useState<CurriculumDocRecord[]>([]);
+  const [educationUpdates, setEducationUpdates] = useState<EducationUpdateRecord[]>([]);
+  const [cloudExamItemRecords, setCloudExamItemRecords] = useState<ExamItemMappingRecord[]>([]);
+  const [examItemMappings, setExamItemMappings] = useState<ExamItemMappingSnippet[]>(() =>
+    mergeExamItemIndex([])
+  );
+  const [lastCurriculumSyncDate, setLastCurriculumSyncDate] = useState<string | null>(() => {
+    const meta = readOffline<{ lastSuccessfulCheck?: string } | null>('education_sync_meta', null);
+    return meta?.lastSuccessfulCheck || null;
+  });
   const [authError, setAuthError] = useState<string | null>(null);
   const signInInFlightRef = useRef(false);
 
@@ -64,6 +87,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCurriculumDocs(docs);
     } catch {
       // Keep existing docs if transient error
+    }
+  }, []);
+
+  const refreshEducationUpdates = useCallback(async () => {
+    try {
+      const [updates, statuses] = await Promise.all([
+        listPublicEducationUpdates(),
+        auth.currentUser ? listEducationSourceStatuses() : Promise.resolve([]),
+      ]);
+      setEducationUpdates(updates);
+      const latestOk = statuses
+        .map((s) => s.lastSuccessAt || '')
+        .filter(Boolean)
+        .sort()
+        .reverse()[0];
+      if (latestOk) {
+        setLastCurriculumSyncDate(latestOk);
+      } else {
+        const meta = readOffline<{ lastSuccessfulCheck?: string } | null>('education_sync_meta', null);
+        if (meta?.lastSuccessfulCheck) setLastCurriculumSyncDate(meta.lastSuccessfulCheck);
+      }
+    } catch {
+      const meta = readOffline<{ lastSuccessfulCheck?: string } | null>('education_sync_meta', null);
+      if (meta?.lastSuccessfulCheck) setLastCurriculumSyncDate(meta.lastSuccessfulCheck);
+    }
+  }, []);
+
+  const refreshExamItemMappings = useCallback(async () => {
+    try {
+      const docs = await listExamItemMappings();
+      setCloudExamItemRecords(docs);
+      setExamItemMappings(mergeExamItemIndex(docs));
+    } catch {
+      setExamItemMappings(mergeExamItemIndex([]));
     }
   }, []);
 
@@ -96,7 +153,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             );
           }
           setProfile(existing);
-          await refreshCurriculumDocs();
+          await Promise.all([
+            refreshCurriculumDocs(),
+            refreshEducationUpdates(),
+            refreshExamItemMappings(),
+          ]);
         } catch (err) {
           setAuthError(
             err instanceof Error && !err.message.includes('{')
@@ -107,11 +168,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         setProfile(null);
         setCurriculumDocs([]);
+        setCloudExamItemRecords([]);
+        setExamItemMappings(mergeExamItemIndex([]));
+        void refreshEducationUpdates();
       }
       setAuthReady(true);
     });
     return unsubscribe;
-  }, [refreshCurriculumDocs]);
+  }, [refreshCurriculumDocs, refreshEducationUpdates, refreshExamItemMappings]);
 
   const signInWithGoogle = useCallback(async () => {
     if (signInInFlightRef.current) return;
@@ -172,6 +236,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         curriculumDocs,
         refreshCurriculumDocs,
+        educationUpdates,
+        lastCurriculumSyncDate,
+        refreshEducationUpdates,
+        examItemMappings,
+        cloudExamItemRecords,
+        refreshExamItemMappings,
         signInWithGoogle,
         signOutUser,
         clearAuthError,

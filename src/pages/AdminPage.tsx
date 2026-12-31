@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppSelect } from '../components/CustomSelect';
+import { EducationUpdatesAdminPanel } from '../components/EducationUpdatesAdminPanel';
+import { ExamItemIndexPanel } from '../components/ExamItemIndexPanel';
 import { Trash2, Plus } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import {
@@ -23,8 +25,8 @@ import {
 } from '../shared/curriculumData';
 
 export function AdminPage() {
-  const { user, isAdmin, curriculumDocs, refreshCurriculumDocs } = useAuth();
-  const [tab, setTab] = useState<'curriculum' | 'reports' | 'schools' | 'users'>('curriculum');
+  const { user, isAdmin, curriculumDocs, examItemMappings, refreshCurriculumDocs } = useAuth();
+  const [tab, setTab] = useState<'curriculum' | 'exam-items' | 'updates' | 'reports' | 'schools' | 'users'>('curriculum');
   const [reports, setReports] = useState<QualityReportRecord[]>([]);
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
   const [users, setUsers] = useState<UserProfileRecord[]>([]);
@@ -173,9 +175,11 @@ export function AdminPage() {
             Manage NCDC curriculum knowledge base documents, schools, accounts, and academic quality reports.
           </p>
         </div>
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
           {[
             { id: 'curriculum', label: `Curriculum (${curriculumDocs.length})` },
+            { id: 'exam-items', label: `Exam Item Index (${examItemMappings.length})` },
+            { id: 'updates', label: 'Education Updates' },
             { id: 'reports', label: `Reports (${reports.length})` },
             { id: 'schools', label: `Schools (${schools.length})` },
             { id: 'users', label: `Users (${users.length})` },
@@ -382,6 +386,8 @@ export function AdminPage() {
         </div>
       )}
 
+      {tab === 'updates' && <EducationUpdatesAdminPanel />}
+
       {tab === 'reports' && (
         <div className="space-y-3">
           {reports.length === 0 ? (
@@ -420,6 +426,8 @@ export function AdminPage() {
           )}
         </div>
       )}
+
+      {tab === 'exam-items' && <ExamItemIndexPanel mode="admin" />}
 
       {tab === 'schools' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">

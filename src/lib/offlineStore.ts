@@ -22,7 +22,11 @@ export type OfflineKey =
   | 'study_plans'
   | 'exam_draft'
   | 'exam_attempts'
-  | 'sync_queue';
+  | 'sync_queue'
+  | 'verified_education_updates'
+  | 'education_sync_meta'
+  | 'dismissed_update_ids'
+  | 'exam_item_mappings';
 
 export interface SavedExplanationItem {
   id: string;

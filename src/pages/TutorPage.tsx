@@ -37,12 +37,17 @@ import {
   addSessionMessage,
   createTutorSession,
   deleteTutorSession,
+  listAnsweringTechniques,
   listSessionMessages,
   listTutorSessions,
   matchCurriculumSnippets,
+  matchVerifiedEducationUpdates,
+  matchVerifiedTechniques,
   updateTutorSessionProgress,
+  type AnsweringTechniqueRecord,
   type TutorSessionRecord,
 } from '../lib/db';
+import { matchExamItemMappings } from '../shared/examItemIndex';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton, VoiceInputButton } from '../components/VoiceControls';
 import { QualityReportModal } from '../components/QualityReportModal';
@@ -75,7 +80,15 @@ export function TutorPage({
   seedContext?: { classLevel: string; subject: string; topic: string; mode?: string } | null;
   onClearSeed?: () => void;
 }) {
-  const { user, profile, curriculumDocs, signInWithGoogle } = useAuth();
+  const {
+    user,
+    profile,
+    curriculumDocs,
+    educationUpdates,
+    examItemMappings,
+    lastCurriculumSyncDate,
+    signInWithGoogle,
+  } = useAuth();
   const initialLevel: EducationLevel = profile?.educationLevel || 'Lower Secondary';
   const initialClass = profile?.classLevel || (initialLevel === 'Primary' ? 'P6' : 'S1');
 
@@ -118,6 +131,27 @@ export function TutorPage({
 
   // Quality report modal
   const [reportExcerpt, setReportExcerpt] = useState<string | null>(null);
+  const [verifiedTechs, setVerifiedTechs] = useState<AnsweringTechniqueRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setVerifiedTechs([]);
+      return () => {
+        active = false;
+      };
+    }
+    void listAnsweringTechniques()
+      .then((rows) => {
+        if (active) setVerifiedTechs(rows);
+      })
+      .catch(() => {
+        // Non-fatal RAG fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.uid]);
 
   useEffect(() => {
     if (seedContext) {
@@ -335,6 +369,21 @@ export function TutorPage({
         topic,
         queryText: messageToSend,
       });
+      const matchedTechniques = matchVerifiedTechniques(verifiedTechs, {
+        subject,
+        classLevel,
+        queryText: `${topic} ${messageToSend}`,
+      });
+      const matchedEducationUpdates = matchVerifiedEducationUpdates(educationUpdates, {
+        subject,
+        classLevel,
+        queryText: `${topic} ${messageToSend}`,
+      });
+      const itemMatch = matchExamItemMappings(examItemMappings, {
+        subject,
+        classLevel,
+        queryText: messageToSend,
+      });
 
       const historySource = isRetry ? messages.slice(0, -1) : messages;
       const response = await callTutorApi(
@@ -356,6 +405,12 @@ export function TutorPage({
               ? activePhotos.map((p) => ({ base64: p.base64, mimeType: p.mimeType }))
               : undefined,
           curriculumSnippets: snippets,
+          verifiedTechniques: matchedTechniques,
+          educationUpdates: matchedEducationUpdates,
+          examItemMappings: itemMatch.matches,
+          availablePaperLabels: itemMatch.availablePapers,
+          examItemIntent: itemMatch.intent,
+          lastCurriculumSyncDate: lastCurriculumSyncDate || undefined,
           useWebGrounding,
           includeWhyGoodAnswer: true,
         },

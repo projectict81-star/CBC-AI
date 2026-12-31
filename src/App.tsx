@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
 import { saveFlashcard, saveMistakeEntry } from './lib/db';
 import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
 import { HomePage, type PageKey } from './pages/HomePage';
@@ -64,7 +65,16 @@ const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
 ];
 
 function AppShell() {
-  const { user, profile, isAdmin, signingIn, authError, clearAuthError, signInWithGoogle } = useAuth();
+  const {
+    user,
+    profile,
+    isAdmin,
+    signingIn,
+    authError,
+    lastCurriculumSyncDate,
+    clearAuthError,
+    signInWithGoogle,
+  } = useAuth();
   const [page, setPage] = useState<PageKey>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -347,11 +357,20 @@ function AppShell() {
               <WifiOff className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {!online
-                  ? 'Offline — saved questions, explanations, and exam drafts remain available.'
+                  ? `Offline — saved questions, explanations, and drafts remain available. Curriculum last checked: ${
+                      lastCurriculumSyncDate
+                        ? new Date(lastCurriculumSyncDate).toLocaleDateString('en-UG', {
+                            year: 'numeric',
+                            month: 'short',
+                            day: 'numeric',
+                          })
+                        : 'Not yet checked online'
+                    }.`
                   : `Syncing ${pendingOps} offline item(s)...`}
               </span>
             </div>
           )}
+          <UpdateNotificationBanner onOpenResources={() => navigate('resources')} />
           {page === 'home' && <HomePage onNavigate={navigate} />}
           {page === 'uneb-master' && (
             <UnebMasterPage

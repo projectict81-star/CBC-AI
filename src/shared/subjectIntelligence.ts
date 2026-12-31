@@ -4,6 +4,11 @@
  * subject automatically applies its appropriate academic response format.
  */
 
+import {
+  buildItemIntelligencePromptBlock,
+  type VerifiedTechniqueSnippet,
+} from './itemIntelligence.ts';
+
 export interface AutoSubjectDetection {
   detectedSubject: string;
   secondarySubjects: string[];
@@ -81,13 +86,16 @@ const SUBJECT_KEYWORDS: Array<{
   },
   {
     subject: 'Chemistry',
-    structure: 'OBSERVATION → INFERENCE → SCIENTIFIC EXPLANATION → CONCLUSION',
+    structure:
+      'ITEM-TYPE DEPENDENT — Observation/Inference/Explanation ONLY for qualitative test items; Equations/Calculations/Investigations/Scenarios each use their own dedicated structure.',
     keywords:
       /\b(chemistry|chemical|atom|molecule|ion|ionic|covalent|bonding|periodic table|alkali|halogen|acid|base|alkali|salt|neutralization|titration|ph|oxide|hydroxide|carbonate|effervescence|precipitate|limewater|litmus|electrolysis|mole|molar|stoichiometry|empirical formula|balanced equation|exothermic|endothermic|catalyst|reaction rate|oxidation|reduction|redox|rusting|alloy|fractional distillation|chromatography|polymer|hydrocarbon|alkane|alkene|ethanol|fermentation|haber|contact process|hard water|soft water)\b/i,
     rules: [
-      'Strictly separate OBSERVATION (what is seen, smelled, heard, or felt) from INFERENCE (what it means chemically).',
+      'Match the exact Chemistry item type FIRST — do NOT force every Chemistry question into Observation → Inference → Explanation.',
+      'For observation/inference items: strictly separate what is sensed (observation) from what it means chemically (inference) and why (explanation).',
       'Use accurate symbols, chemical formulae, balanced equations, and state symbols (s), (l), (g), (aq) where required.',
-      'For mole/stoichiometry/resource-based items: show balanced equation, ratios, working steps, and final units.',
+      'For mole/stoichiometry/titration items: show unit conversions, balanced equation, mole ratios, working steps, and final units.',
+      'Never invent a fixed official structure for an item number (e.g. Chemistry Item 1 or Item 6) without seeing the actual question or paper format.',
     ],
   },
   {
@@ -258,8 +266,18 @@ export function buildSubjectIntelligenceDirective(opts: {
   classLevel: string;
   hasImages: boolean;
   includeWhyGoodAnswer: boolean;
+  marks?: number | null;
+  verifiedTechniques?: VerifiedTechniqueSnippet[];
 }): string {
   const detection = detectSubjectsFromText(opts.questionText, opts.selectedSubject);
+  const itemIntelligenceBlock = buildItemIntelligencePromptBlock({
+    questionText: opts.questionText,
+    selectedSubject: opts.selectedSubject || detection.detectedSubject,
+    classLevel: opts.classLevel,
+    marks: opts.marks ?? null,
+    hasImages: opts.hasImages,
+    verifiedTechniques: opts.verifiedTechniques,
+  });
 
   const multiSubjectNote = detection.isMultiSubject
     ? `MULTI-SUBJECT QUESTION DETECTED (${detection.detectedSubject} + ${detection.secondarySubjects.join(', ')}): Handle EACH part using the answering method appropriate to that part's subject!`
@@ -321,7 +339,7 @@ ALSO RECOGNIZE OTHER SUBJECTS AUTOMATICALLY if the user's question/photo belongs
 - CRE: Religious point → Explanation → Biblical support (accurate only) → Contemporary application.
 - IRE: Islamic principle → Explanation → Verified Quran/Hadith reference (when certain) → Daily application.
 - Biology: Biological feature/process → Explanation → Function → Result.
-- Chemistry: Observation → Inference → Scientific explanation → Conclusion.
+- Chemistry: Vary by item type (Observation/Inference/Explanation only for qualitative tests; dedicated methods for equations, calculations, investigations, identification & scenarios).
 - Physics Theory: Principle → Explanation → Application → Result.
 - Physics Calculations: Given → Required → Formula → Substitution → Working → Answer with units.
 - Entrepreneurship: Business issue → Explanation → Suggested action → Expected benefit.
@@ -335,6 +353,8 @@ POINT DEVELOPMENT & PRESENTATION QUALITY:
 - NEVER merely list bare phrases like "Unemployment." Always develop each point cleanly (e.g., "**1. Unemployment:** Lack of employment opportunities leaves many people without a regular source of income, making it difficult to meet basic needs such as housing, food, and healthcare.").
 - Calibrate LENGTH to the command word & marks: a question asking to "State two…" must get 2 crisp, accurate points — NOT a two-page essay! "Explain/Discuss/Evaluate" earns fully developed paragraphs.
 - Keep English clear, accessible, and academically accurate. Avoid repetition and filler.
+
+${itemIntelligenceBlock}
 ${photoProtocol}
 ${whyGoodBlock}`;
 }

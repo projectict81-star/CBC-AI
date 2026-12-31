@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { Request, Response, NextFunction } from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import path from 'path';
 import fs from 'fs';
@@ -19,6 +19,10 @@ import {
   detectSubjectsFromText,
 } from './src/shared/subjectIntelligence.ts';
 import { registerUnebRoutes } from './server/unebRoutes.ts';
+import { registerCurriculumUpdateRoutes } from './server/curriculumMonitor.ts';
+import { registerExamItemRoutes } from './server/examItemRoutes.ts';
+import { buildEducationUpdatesPromptBlock } from './src/shared/curriculumUpdates.ts';
+import { buildTopicItemIntelligenceBlock, detectTopicItemQueryIntent } from './src/shared/examItemIndex.ts';
 import {
   isSafeHttpUrl,
   requireFirebaseAuth,
@@ -46,7 +50,7 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 
 // Larger JSON body limit strictly scoped to file/audio upload routes; default 1 MB everywhere else
 const uploadJsonParser = express.json({ limit: '30mb' });
-app.use(['/api/tutor', '/api/answering', '/api/uneb-master', '/api/transcribe'], uploadJsonParser);
+app.use(['/api/tutor', '/api/answering', '/api/uneb-master', '/api/transcribe', '/api/exam-items/extract'], uploadJsonParser);
 app.use(express.json({ limit: '1mb' }));
 
 // Shared Gemini client (server-side only; API key is never exposed to clients)
@@ -118,6 +122,97 @@ const CurriculumSnippetSchema = z.object({
   contentExcerpt: z.string().max(6000),
 });
 
+const VerifiedTechniqueSchema = z.object({
+  subject: z.string().max(80),
+  classLevel: z.string().max(20),
+  topic: z.string().max(160),
+  commandWord: z.string().max(40),
+  answeringApproach: z.string().max(2000),
+  commonMistakes: z.string().max(800).optional(),
+  markingGuide: z.string().max(800).optional(),
+  sourceDocument: z.string().max(240).optional(),
+  sourcePage: z.string().max(60).optional(),
+  verificationStatus: z.string().max(40),
+  curriculumVersion: z.string().max(120).optional(),
+  assessmentFormat: z.string().max(160).optional(),
+  itemNumber: z.string().max(40).optional(),
+  itemType: z.string().max(120).optional(),
+  questionStructure: z.string().max(800).optional(),
+  exampleQuestion: z.string().max(800).optional(),
+});
+
+const EducationUpdateSnippetSchema = z.object({
+  id: z.string().max(128),
+  title: z.string().max(200),
+  sourceOrganisation: z.string().max(180),
+  sourceUrl: z.string().max(600),
+  publicationDate: z.string().max(60),
+  curriculumVersion: z.string().max(120),
+  educationLevel: z.string().max(60),
+  subjects: z.array(z.string().max(80)).max(12),
+  applicableAssessmentPeriod: z.string().max(80),
+  documentPurpose: z.enum([
+    'Syllabus',
+    'Assessment Guideline',
+    'Examination Notice',
+    'Sample Assessment Item',
+    'Curriculum Framework',
+    'Ministry Circular',
+    'Teaching Resource',
+    'Administrative Announcement',
+    'Other',
+  ]),
+  changeType: z.enum([
+    'Syllabus Change',
+    'Assessment Format Change',
+    'Teaching Method Update',
+    'Examination Notice',
+    'Administrative Only',
+    'Unknown / Needs Review',
+  ]),
+  verificationStatus: z.enum([
+    'Officially verified',
+    'Awaiting verification',
+    'Supplementary teacher guidance',
+    'Historical information',
+    'Unverified information',
+  ]),
+  documentStatus: z.enum(['current', 'superseded', 'pending', 'rejected']),
+  extractedSummary: z.string().max(1200),
+  answeringMethodNotes: z.string().max(1000).optional(),
+});
+
+const ExamItemMappingSnippetSchema = z.object({
+  id: z.string().max(128),
+  subject: z.string().max(80),
+  classLevel: z.string().max(20),
+  examType: z.string().max(80),
+  paper: z.string().max(60),
+  year: z.number().int().min(1990).max(2040),
+  itemNumber: z.string().max(40),
+  questionText: z.string().max(4000),
+  mainTopic: z.string().max(160),
+  subtopics: z.array(z.string().max(120)).max(16).default([]),
+  competencies: z.array(z.string().max(180)).max(12).default([]),
+  commandWords: z.array(z.string().max(40)).max(10).default([]),
+  questionFormat: z.string().max(80),
+  marks: z.number().int().min(0).max(200).nullable().optional(),
+  expectedApproach: z.string().max(2500),
+  sourceDocument: z.string().max(240),
+  sourcePage: z.string().max(40).optional(),
+  sourceType: z.enum([
+    'official_past_paper',
+    'sample_assessment_paper',
+    'verified_assessment_material',
+    'teacher_mock',
+  ]),
+  verificationStatus: z.enum([
+    'Verified',
+    'Sample (Not Official UNEB)',
+    'Pending Verification',
+  ]),
+});
+
 const TutorRequestSchema = z.object({
   tutorKind: z.enum(['student', 'math', 'teacher']).default('student'),
   mode: z.string().max(60).default('Teach Me'),
@@ -140,6 +235,12 @@ const TutorRequestSchema = z.object({
   imageMimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']).optional(),
   images: z.array(ImageInputSchema).max(6).optional(),
   curriculumSnippets: z.array(CurriculumSnippetSchema).max(6).default([]),
+  verifiedTechniques: z.array(VerifiedTechniqueSchema).max(5).default([]),
+  educationUpdates: z.array(EducationUpdateSnippetSchema).max(5).default([]),
+  examItemMappings: z.array(ExamItemMappingSnippetSchema).max(10).default([]),
+  availablePaperLabels: z.array(z.string().max(220)).max(20).default([]),
+  examItemIntent: z.enum(['topic_to_item', 'item_to_topic', 'general']).optional(),
+  lastCurriculumSyncDate: z.string().max(60).optional(),
   useWebGrounding: z.boolean().default(false),
   includeWhyGoodAnswer: z.boolean().default(true),
 });
@@ -230,6 +331,12 @@ const AnsweringRequestSchema = z.object({
   weakPoint: z.string().max(1000).optional(),
   images: z.array(ImageInputSchema).max(4).optional(),
   curriculumSnippets: z.array(CurriculumSnippetSchema).max(6).default([]),
+  verifiedTechniques: z.array(VerifiedTechniqueSchema).max(5).default([]),
+  educationUpdates: z.array(EducationUpdateSnippetSchema).max(5).default([]),
+  examItemMappings: z.array(ExamItemMappingSnippetSchema).max(10).default([]),
+  availablePaperLabels: z.array(z.string().max(220)).max(20).default([]),
+  examItemIntent: z.enum(['topic_to_item', 'item_to_topic', 'general']).optional(),
+  lastCurriculumSyncDate: z.string().max(60).optional(),
   techniqueNotes: z.string().max(3000).optional(),
   useWebGrounding: z.boolean().default(false),
   includeWhyGoodAnswer: z.boolean().default(true),
@@ -351,6 +458,19 @@ app.post('/api/tutor', ...aiGuard, async (req: Request, res: Response) => {
     const uploadedImages = normalizeImages(data.images, data.imageBase64, data.imageMimeType);
     const hasImages = uploadedImages.length > 0;
     const snippetContext = buildSnippetContext(data.curriculumSnippets);
+    const educationUpdatesContext = buildEducationUpdatesPromptBlock(
+      data.educationUpdates,
+      data.lastCurriculumSyncDate || null
+    );
+    const tutorQueryIntent = data.examItemIntent || detectTopicItemQueryIntent(data.message).intent;
+    const topicItemBlock = buildTopicItemIntelligenceBlock({
+      queryText: data.message,
+      subjectHint: data.subject,
+      classLevel: data.classLevel,
+      examItemMappings: data.examItemMappings,
+      availablePaperLabels: data.availablePaperLabels,
+      intentOverride: tutorQueryIntent,
+    });
     const detection = detectSubjectsFromText(data.message, data.subject);
 
     const languageDirective =
@@ -381,6 +501,7 @@ MATHEMATICS TEACHING ENGINE (strictly verify every arithmetic step before writin
             classLevel: data.classLevel,
             hasImages,
             includeWhyGoodAnswer: data.includeWhyGoodAnswer,
+            verifiedTechniques: data.verifiedTechniques,
           })
         : hasImages
           ? `
@@ -427,7 +548,10 @@ ${subjectIntelligence}
 RETRIEVED NCDC CURRICULUM KNOWLEDGE BASE:
 ${snippetContext}
 
-Format cleanly with Markdown headings, bold point titles, numbered lists, and LaTeX math ($...$ / $$...$$). End with a brief line under "Source Basis:" naming which retrieved document(s) were used or noting honestly that it is a general curriculum explanation.`;
+${educationUpdatesContext}
+${topicItemBlock}
+
+Format cleanly with Markdown headings, bold point titles, numbered lists, and LaTeX math ($...$ / $$...$$). If the student asked strictly for the exact item number (not a section name), answer immediately with the verified item number(s) + year/paper (or honestly say it is not yet verified) and keep the answer concise. End with a brief line under "Source Basis:" naming which retrieved document(s) were used or noting honestly that it is a general curriculum explanation.`;
 
     // Trim history smartly to save TPM tokens while preserving context
     const recentHistory = data.history.slice(-6);
@@ -470,6 +594,8 @@ Format cleanly with Markdown headings, bold point titles, numbered lists, and La
       !data.useWebGrounding &&
       data.mode !== 'Correct My Work' &&
       data.mode !== 'Test Me' &&
+      data.examItemMappings.length === 0 &&
+      tutorQueryIntent === 'general' &&
       data.message.length <= 420;
 
     const cacheKey = isCacheablePublic
@@ -1078,12 +1204,27 @@ app.post('/api/answering', ...aiGuard, async (req: Request, res: Response) => {
 - Mention when more than one valid answering approach exists.
 - Never award marks based solely on answer length.`;
 
+    const educationUpdatesContext = buildEducationUpdatesPromptBlock(
+      data.educationUpdates,
+      data.lastCurriculumSyncDate || null
+    );
+    const answeringQueryIntent = data.examItemIntent || detectTopicItemQueryIntent(data.question).intent;
+    const answeringTopicItemBlock = buildTopicItemIntelligenceBlock({
+      queryText: data.question,
+      subjectHint: data.subject,
+      classLevel: data.classLevel,
+      examItemMappings: data.examItemMappings,
+      availablePaperLabels: data.availablePaperLabels,
+      intentOverride: answeringQueryIntent,
+    });
     const subjectDirective = buildSubjectIntelligenceDirective({
       questionText: data.question,
       selectedSubject: data.subject,
       classLevel: data.classLevel,
       hasImages,
       includeWhyGoodAnswer: !isReviewMode && data.includeWhyGoodAnswer,
+      marks: data.marks ?? null,
+      verifiedTechniques: data.verifiedTechniques,
     });
 
     if (isReviewMode) {
@@ -1120,7 +1261,10 @@ Saved Technique Notes:
 ${data.techniqueNotes || 'None'}
 
 Retrieved NCDC Context:
-${snippetContext}`,
+${snippetContext}
+
+${educationUpdatesContext}
+${answeringTopicItemBlock}`,
       });
 
       const execResult = await executeWithResilience(ai, {
@@ -1255,15 +1399,20 @@ ${data.markingGuide ? `Supplied Marking Guide:\n${data.markingGuide}\n` : ''}
 ${data.techniqueNotes ? `Saved Technique Database Notes:\n${data.techniqueNotes}\n` : ''}
 
 Retrieved NCDC Context:
-${snippetContext}`,
+${snippetContext}
+
+${educationUpdatesContext}
+${answeringTopicItemBlock}`,
     });
 
-    // Safe public cache only when no images, no personal weakPoint/markingGuide, no web grounding
+    // Safe public cache only when no images, no personal weakPoint/markingGuide, no web grounding, no dynamic item mappings
     const isCacheableLesson =
       !hasImages &&
       !data.weakPoint?.trim() &&
       !data.markingGuide?.trim() &&
       !data.useWebGrounding &&
+      data.examItemMappings.length === 0 &&
+      answeringQueryIntent === 'general' &&
       data.mode !== 'PRACTICE MODE';
 
     const cacheKey = isCacheableLesson
@@ -1327,6 +1476,28 @@ Format clearly with Markdown headings, bold point titles, structured steps, and 
 });
 
 registerUnebRoutes(app, {
+  ai,
+  fastModel: FAST_RELIABLE_MODEL,
+  standardFallbacks: STANDARD_FALLBACKS,
+  requireSameOrigin: requireSameOriginIfPresent,
+  requireAuth: requireFirebaseAuth,
+  aiRateLimitMiddleware,
+  bindClientAbort,
+  sendClassifiedError,
+});
+
+registerCurriculumUpdateRoutes(app, {
+  ai,
+  fastModel: FAST_RELIABLE_MODEL,
+  standardFallbacks: STANDARD_FALLBACKS,
+  requireSameOrigin: requireSameOriginIfPresent,
+  requireAuth: requireFirebaseAuth,
+  aiRateLimitMiddleware,
+  bindClientAbort,
+  sendClassifiedError,
+});
+
+registerExamItemRoutes(app, {
   ai,
   fastModel: FAST_RELIABLE_MODEL,
   standardFallbacks: STANDARD_FALLBACKS,

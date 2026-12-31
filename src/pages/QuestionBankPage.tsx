@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppSelect } from '../components/CustomSelect';
+import { ExamItemIndexPanel } from '../components/ExamItemIndexPanel';
 import {
   Bookmark,
   Download,
@@ -55,6 +56,7 @@ export function QuestionBankPage({
 }) {
   const { user, profile, isAdmin } = useAuth();
   const canManage = isAdmin || profile?.role === 'teacher';
+  const [viewTab, setViewTab] = useState<'bank' | 'lookup'>('bank');
 
   const [cloudItems, setCloudItems] = useState<QuestionBankItemRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<Array<{ id: string; itemId: string }>>([]);
@@ -252,17 +254,48 @@ export function QuestionBankPage({
             Search, filter, bookmark, and save questions offline. Every item clearly distinguishes official past papers, sample items, and AI-generated practice.
           </p>
         </div>
-        {canManage && (
-          <button
-            type="button"
-            onClick={() => setShowAddForm((v) => !v)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-xs font-semibold whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{showAddForm ? 'Close Form' : 'Upload Question'}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewTab('bank')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                viewTab === 'bank'
+                  ? 'bg-white dark:bg-slate-900 text-[#0b1d36] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Question Bank
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('lookup')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                viewTab === 'lookup'
+                  ? 'bg-white dark:bg-slate-900 text-[#0b1d36] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Topic ↔ Item Lookup
+            </button>
+          </div>
+          {canManage && viewTab === 'bank' && (
+            <button
+              type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{showAddForm ? 'Close Form' : 'Upload Question'}</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {viewTab === 'lookup' ? (
+        <ExamItemIndexPanel mode="browse" onOpenInMaster={onOpenInMaster} />
+      ) : (
+        <>
 
       {notice && (
         <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-medium text-emerald-900 dark:text-emerald-200">
@@ -560,6 +593,8 @@ export function QuestionBankPage({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

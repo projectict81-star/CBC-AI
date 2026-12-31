@@ -24,6 +24,7 @@ import {
   type UnebMasterAnalysis,
 } from '../lib/unebApi';
 import { saveFlashcard, saveMistakeEntry } from '../lib/db';
+import { matchExamItemMappings } from '../shared/examItemIndex';
 import {
   deleteSavedExplanationOffline,
   enqueueSyncOp,
@@ -74,7 +75,7 @@ export function UnebMasterPage({
   onClearSeed?: () => void;
   onOpenStudyHub?: (tab: 'mistakes' | 'flashcards') => void;
 }) {
-  const { user, profile } = useAuth();
+  const { user, profile, examItemMappings } = useAuth();
   const { online } = useOnlineStatus();
 
   const [inputTab, setInputTab] = useState<InputTab>('text');
@@ -203,6 +204,11 @@ export function UnebMasterPage({
     setError(null);
     try {
       const parsedMarks = marksHint.trim() ? Number(marksHint) : null;
+      const itemMatch = matchExamItemMappings(examItemMappings, {
+        subject: subjectHint,
+        classLevel,
+        queryText: `${topicHint} ${questionText}`.trim(),
+      });
       const res = await callUnebMasterApi(
         {
           mode,
@@ -216,6 +222,8 @@ export function UnebMasterPage({
           documentBase64: hasPdf ? pdfFile!.base64 : undefined,
           documentMimeType: hasPdf ? 'application/pdf' : undefined,
           documentName: hasPdf ? pdfFile!.name : undefined,
+          examItemMappings: itemMatch.matches,
+          availablePaperLabels: itemMatch.availablePapers,
         },
         ac.signal
       );

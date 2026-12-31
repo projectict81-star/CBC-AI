@@ -239,12 +239,18 @@ service cloud.firestore {
 
     function isValidAnsweringTechnique(data) {
       return data.keys().hasAll(['subject', 'educationLevel', 'classLevel', 'topic', 'commandWord', 'answeringApproach', 'verificationStatus', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'curriculumVersion', 'assessmentFormat', 'itemNumber', 'itemType', 'questionStructure', 'exampleQuestion', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
         && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
         && data.educationLevel in ['Primary', 'Lower Secondary', 'Upper Secondary']
         && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 20
         && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 160
         && isValidOptionalString(data, 'learningOutcome', 800)
+        && isValidOptionalString(data, 'curriculumVersion', 120)
+        && isValidOptionalString(data, 'assessmentFormat', 160)
+        && isValidOptionalString(data, 'itemNumber', 40)
+        && isValidOptionalString(data, 'itemType', 120)
+        && isValidOptionalString(data, 'questionStructure', 1200)
+        && isValidOptionalString(data, 'exampleQuestion', 1500)
         && data.commandWord is string && data.commandWord.size() >= 2 && data.commandWord.size() <= 40
         && data.answeringApproach is string && data.answeringApproach.size() >= 5 && data.answeringApproach.size() <= 2000
         && isValidOptionalList(data, 'sentenceStarters', 12)
@@ -355,6 +361,97 @@ service cloud.firestore {
         && data.sessions is list && data.sessions.size() <= 60 && (data.sessions.size() == 0 || data.sessions[0] is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidEducationUpdate(data) {
+      return data.keys().hasAll(['sourceId', 'sourceOrganisation', 'sourceUrl', 'title', 'contentHash', 'educationLevel', 'documentPurpose', 'changeType', 'documentStatus', 'versionNumber', 'verificationStatus', 'extractedSummary', 'isOcrUsed', 'affectsStudents', 'conflictFlag', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['sourceId', 'sourceOrganisation', 'sourceUrl', 'documentUrl', 'title', 'contentHash', 'publicationDate', 'lastCheckedDate', 'curriculumVersion', 'educationLevel', 'subjects', 'topics', 'applicableAssessmentPeriod', 'documentPurpose', 'changeType', 'documentStatus', 'versionNumber', 'previousVersionId', 'verificationStatus', 'extractedSummary', 'changeSummary', 'answeringMethodNotes', 'rawExcerpt', 'isOcrUsed', 'affectsStudents', 'conflictFlag', 'conflictNote', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 60
+        && data.sourceOrganisation is string && data.sourceOrganisation.size() >= 2 && data.sourceOrganisation.size() <= 180
+        && data.sourceUrl is string && data.sourceUrl.size() >= 5 && data.sourceUrl.size() <= 600
+        && isValidOptionalString(data, 'documentUrl', 800)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.contentHash is string && data.contentHash.size() >= 8 && data.contentHash.size() <= 80
+        && isValidOptionalString(data, 'publicationDate', 60)
+        && isValidOptionalString(data, 'lastCheckedDate', 60)
+        && isValidOptionalString(data, 'curriculumVersion', 120)
+        && data.educationLevel in ['Lower Secondary', 'Upper Secondary', 'Both Secondary Levels', 'Primary', 'General']
+        && isValidOptionalList(data, 'subjects', 16)
+        && isValidOptionalList(data, 'topics', 16)
+        && isValidOptionalString(data, 'applicableAssessmentPeriod', 80)
+        && data.documentPurpose in ['Syllabus', 'Assessment Guideline', 'Examination Notice', 'Sample Assessment Item', 'Curriculum Framework', 'Ministry Circular', 'Teaching Resource', 'Administrative Announcement', 'Other']
+        && data.changeType in ['Syllabus Change', 'Assessment Format Change', 'Teaching Method Update', 'Examination Notice', 'Administrative Only', 'Unknown / Needs Review']
+        && data.documentStatus in ['current', 'superseded', 'pending', 'rejected']
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 500
+        && isValidOptionalString(data, 'previousVersionId', 128)
+        && data.verificationStatus in ['Officially verified', 'Awaiting verification', 'Supplementary teacher guidance', 'Historical information', 'Unverified information']
+        && data.extractedSummary is string && data.extractedSummary.size() <= 2500
+        && isValidOptionalString(data, 'changeSummary', 1500)
+        && isValidOptionalString(data, 'answeringMethodNotes', 2000)
+        && isValidOptionalString(data, 'rawExcerpt', 3500)
+        && data.isOcrUsed is bool
+        && data.affectsStudents is bool
+        && data.conflictFlag is bool
+        && isValidOptionalString(data, 'conflictNote', 600)
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEducationSourceStatus(data) {
+      return data.keys().hasAll(['sourceId', 'sourceName', 'organisation', 'url', 'status', 'checkedAt', 'discoveredCount', 'pdfCount', 'robotsAllowed', 'accessMode', 'updatedAt'])
+        && data.keys().hasOnly(['sourceId', 'sourceName', 'organisation', 'url', 'status', 'httpStatus', 'checkedAt', 'lastSuccessAt', 'discoveredCount', 'pdfCount', 'robotsAllowed', 'accessMode', 'errorMessage', 'updatedAt'])
+        && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 60
+        && data.sourceName is string && data.sourceName.size() >= 2 && data.sourceName.size() <= 120
+        && data.organisation is string && data.organisation.size() >= 2 && data.organisation.size() <= 180
+        && data.url is string && data.url.size() >= 5 && data.url.size() <= 400
+        && data.status in ['ok', 'partial', 'failed', 'blocked_by_robots']
+        && (!('httpStatus' in data) || data.httpStatus == null || (data.httpStatus is int && data.httpStatus >= 100 && data.httpStatus <= 599))
+        && data.checkedAt is string && data.checkedAt.size() <= 60
+        && isValidOptionalString(data, 'lastSuccessAt', 60)
+        && data.discoveredCount is int && data.discoveredCount >= 0 && data.discoveredCount <= 5000
+        && data.pdfCount is int && data.pdfCount >= 0 && data.pdfCount <= 5000
+        && data.robotsAllowed is bool
+        && data.accessMode in ['automated', 'manual_required', 'portal_limited']
+        && isValidOptionalString(data, 'errorMessage', 500)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamItemMapping(data) {
+      return data.keys().hasAll(['subject', 'classLevel', 'examType', 'paper', 'year', 'itemNumber', 'questionText', 'mainTopic', 'questionFormat', 'expectedApproach', 'sourceDocument', 'sourceType', 'verificationStatus', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['subject', 'classLevel', 'examType', 'paper', 'year', 'itemNumber', 'questionText', 'mainTopic', 'subtopics', 'competencies', 'commandWords', 'questionFormat', 'marks', 'expectedApproach', 'sourceDocument', 'sourcePage', 'sourceType', 'verificationStatus', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 20
+        && data.examType is string && data.examType.size() >= 2 && data.examType.size() <= 80
+        && data.paper is string && data.paper.size() >= 1 && data.paper.size() <= 60
+        && data.year is int && data.year >= 1990 && data.year <= 2040
+        && data.itemNumber is string && data.itemNumber.size() >= 1 && data.itemNumber.size() <= 40
+        && data.questionText is string && data.questionText.size() >= 5 && data.questionText.size() <= 4000
+        && data.mainTopic is string && data.mainTopic.size() >= 2 && data.mainTopic.size() <= 160
+        && isValidOptionalList(data, 'subtopics', 16)
+        && isValidOptionalList(data, 'competencies', 12)
+        && isValidOptionalList(data, 'commandWords', 10)
+        && data.questionFormat is string && data.questionFormat.size() >= 2 && data.questionFormat.size() <= 80
+        && (!('marks' in data) || data.marks == null || (data.marks is int && data.marks >= 0 && data.marks <= 200))
+        && data.expectedApproach is string && data.expectedApproach.size() >= 2 && data.expectedApproach.size() <= 2500
+        && data.sourceDocument is string && data.sourceDocument.size() >= 2 && data.sourceDocument.size() <= 240
+        && isValidOptionalString(data, 'sourcePage', 40)
+        && data.sourceType in ['official_past_paper', 'sample_assessment_paper', 'verified_assessment_material', 'teacher_mock']
+        && data.verificationStatus in ['Verified', 'Sample (Not Official UNEB)', 'Pending Verification']
+        && data.visibility in ['public', 'private']
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEducationUpdateLog(data) {
+      return data.keys().hasAll(['action', 'summary', 'actorId', 'createdAt'])
+        && data.keys().hasOnly(['action', 'summary', 'actorId', 'relatedUpdateId', 'createdAt'])
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 600
+        && isValidId(data.actorId)
+        && isValidOptionalString(data, 'relatedUpdateId', 128)
+        && data.createdAt is timestamp;
     }
 
     function isValidQuestionBookmark(data) {
@@ -585,8 +682,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'updatedAt'])) ||
-          (isOwner(existing().ownerId) && existing().verificationStatus != 'Verified' && incoming().verificationStatus in ['Teacher Suggested', 'Pending Review'] && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'curriculumVersion', 'assessmentFormat', 'itemNumber', 'itemType', 'questionStructure', 'exampleQuestion', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'updatedAt'])) ||
+          (isOwner(existing().ownerId) && existing().verificationStatus != 'Verified' && incoming().verificationStatus in ['Teacher Suggested', 'Pending Review'] && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'educationLevel', 'classLevel', 'topic', 'learningOutcome', 'curriculumVersion', 'assessmentFormat', 'itemNumber', 'itemType', 'questionStructure', 'exampleQuestion', 'commandWord', 'answeringApproach', 'sentenceStarters', 'developedExample', 'commonMistakes', 'assessmentCriteria', 'markingGuide', 'sourceDocument', 'sourcePage', 'verificationStatus', 'visibility', 'updatedAt']))
         );
       allow delete: if isValidId(techniqueId) && isVerified() && (isAdmin() || isOwner(existing().ownerId));
     }
@@ -691,6 +788,83 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(bookmarkId) && isVerified() && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // Uganda Education Intelligence & Versioned Curriculum Updates
+    match /educationUpdates/{updateId} {
+      allow get: if isValidId(updateId) && isSignedIn() && (existing().verificationStatus in ['Officially verified', 'Supplementary teacher guidance', 'Historical information'] || isAdmin());
+      allow list: if isSignedIn() && (existing().verificationStatus in ['Officially verified', 'Supplementary teacher guidance', 'Historical information'] || isAdmin());
+      allow create: if isValidId(updateId) && isVerified() && isAdmin()
+        && isValidEducationUpdate(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(updateId) && isVerified() && isAdmin()
+        && isValidEducationUpdate(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sourceOrganisation', 'sourceUrl', 'documentUrl', 'title', 'contentHash', 'publicationDate', 'lastCheckedDate', 'curriculumVersion', 'educationLevel', 'subjects', 'topics', 'applicableAssessmentPeriod', 'documentPurpose', 'changeType', 'documentStatus', 'versionNumber', 'previousVersionId', 'verificationStatus', 'extractedSummary', 'changeSummary', 'answeringMethodNotes', 'rawExcerpt', 'isOcrUsed', 'affectsStudents', 'conflictFlag', 'conflictNote', 'updatedAt']);
+      allow delete: if isValidId(updateId) && isVerified() && isAdmin();
+    }
+
+    // Official Education Source Monitoring Health
+    match /educationSources/{sourceId} {
+      allow get: if isValidId(sourceId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(sourceId) && isVerified() && isAdmin()
+        && isValidEducationSourceStatus(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sourceId) && isVerified() && isAdmin()
+        && isValidEducationSourceStatus(incoming())
+        && incoming().sourceId == existing().sourceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sourceName', 'organisation', 'url', 'status', 'httpStatus', 'checkedAt', 'lastSuccessAt', 'discoveredCount', 'pdfCount', 'robotsAllowed', 'accessMode', 'errorMessage', 'updatedAt']);
+      allow delete: if isValidId(sourceId) && isVerified() && isAdmin();
+    }
+
+    // Immutable Education Update Audit Log (admin-only)
+    match /educationUpdateLogs/{logId} {
+      allow get: if isValidId(logId) && isVerified() && isAdmin();
+      allow list: if isVerified() && isAdmin();
+      allow create: if isValidId(logId) && isVerified() && isAdmin()
+        && isValidEducationUpdateLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isVerified() && isAdmin();
+    }
+
+    // Bidirectional Topic-to-Item & Item-to-Topic Examination Item Index
+    match /examItemMappings/{mappingId} {
+      allow get: if isValidId(mappingId) && isSignedIn() && (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(mappingId) && isVerified()
+        && isValidExamItemMapping(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isTeacherRole()
+            && incoming().sourceType in ['sample_assessment_paper', 'teacher_mock']
+            && incoming().verificationStatus in ['Sample (Not Official UNEB)', 'Pending Verification'])
+        );
+      allow update: if isValidId(mappingId) && isVerified()
+        && isValidExamItemMapping(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().ownerId)
+            && existing().sourceType in ['sample_assessment_paper', 'teacher_mock']
+            && existing().verificationStatus != 'Verified'
+            && incoming().sourceType in ['sample_assessment_paper', 'teacher_mock']
+            && incoming().verificationStatus in ['Sample (Not Official UNEB)', 'Pending Verification'])
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'classLevel', 'examType', 'paper', 'year', 'itemNumber', 'questionText', 'mainTopic', 'subtopics', 'competencies', 'commandWords', 'questionFormat', 'marks', 'expectedApproach', 'sourceDocument', 'sourcePage', 'sourceType', 'verificationStatus', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(mappingId) && isVerified() && (isAdmin() || isOwner(existing().ownerId));
     }
   }
 }
