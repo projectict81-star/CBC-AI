@@ -33,6 +33,13 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Check source index.html entry point
+        run: |
+          if ! grep -Fq '/src/main.tsx' index.html; then
+            echo 'ERROR: Source index.html must keep <script type="module" src="/src/main.tsx"></script> so Vite can compile it into dist/index.html.' >&2
+            exit 1
+          fi
+
       - name: Check TypeScript
         run: bun run lint
 
@@ -41,6 +48,7 @@ jobs:
 
       - name: Verify production dist output
         run: |
+          touch dist/.nojekyll
           test -s dist/index.html
           test -d dist/assets
           test -n "$(find dist/assets -type f -name '*.js' -print -quit)"
