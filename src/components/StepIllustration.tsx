@@ -6,14 +6,39 @@ export type StepVisualHint =
   | 'floating-sinking'
   | 'quadratic-parabola'
   | 'photosynthesis-leaf'
-  | 'ph-scale';
+  | 'ph-scale'
+  | 'generic-framework';
+
+export function inferStepVisualHint(
+  topic: string,
+  heading: string,
+  explicit?: StepVisualHint
+): StepVisualHint {
+  if (explicit) return explicit;
+  const combined = `${topic} ${heading}`.toLowerCase();
+  if (combined.includes('density')) {
+    if (combined.includes('unit') || combined.includes('convert')) return 'density-units';
+    if (combined.includes('rearrang') || combined.includes('triangle') || combined.includes('formula')) return 'density-triangle';
+    if (combined.includes('irregular') || combined.includes('displace') || combined.includes('stone') || combined.includes('cylinder')) return 'displacement-cylinder';
+    if (combined.includes('float') || combined.includes('sink') || combined.includes('application')) return 'floating-sinking';
+    return 'density-particles';
+  }
+  if (combined.includes('quadratic') || combined.includes('parabola')) return 'quadratic-parabola';
+  if (combined.includes('photosynthesis') || combined.includes('leaf') || combined.includes('chlorophyll')) return 'photosynthesis-leaf';
+  if (combined.includes('acid') || combined.includes('base') || combined.includes('alkali') || combined.includes('ph')) return 'ph-scale';
+  return 'generic-framework';
+}
 
 export function StepIllustration({
   hint,
   inverted = true,
+  stepHeading,
+  keyRule,
 }: {
   hint?: StepVisualHint;
   inverted?: boolean;
+  stepHeading?: string;
+  keyRule?: string;
 }) {
   if (!hint) return null;
 
@@ -244,6 +269,46 @@ export function StepIllustration({
         </svg>
         <figcaption className={captionClass}>
           Raw materials enter the leaf (CO₂ + H₂O), light energy drives the reaction, producing Glucose (food) and Oxygen (O₂).
+        </figcaption>
+      </figure>
+    );
+  }
+
+  if (hint === 'generic-framework') {
+    const cleanHeading = (stepHeading || 'Key Concept').slice(0, 38);
+    const cleanRule = (keyRule || 'Concept → Evidence → Application').slice(0, 56);
+    return (
+      <figure className={frameClass}>
+        <svg
+          viewBox="0 0 420 112"
+          className="w-full max-w-[480px] mx-auto h-auto"
+          role="img"
+          aria-label={`Study flow diagram for ${cleanHeading}`}
+        >
+          <rect x="10" y="20" width="116" height="58" rx="9" fill={boxFill} stroke={accent} strokeWidth="2" />
+          <text x="68" y="45" textAnchor="middle" fill={accent} fontSize="10" fontWeight="700">1. UNDERSTAND</text>
+          <text x="68" y="63" textAnchor="middle" fill={ink} fontSize="10" fontWeight="600">Core Idea</text>
+
+          <line x1="128" y1="49" x2="148" y2="49" stroke={accent} strokeWidth="2" />
+          <polygon points="148,49 141,44 141,54" fill={accent} />
+
+          <rect x="152" y="20" width="116" height="58" rx="9" fill={boxFill} stroke="#38bdf8" strokeWidth="2" />
+          <text x="210" y="45" textAnchor="middle" fill="#38bdf8" fontSize="10" fontWeight="700">2. APPLY RULE</text>
+          <text x="210" y="63" textAnchor="middle" fill={ink} fontSize="10" fontWeight="600">Steps / Evidence</text>
+
+          <line x1="270" y1="49" x2="290" y2="49" stroke="#38bdf8" strokeWidth="2" />
+          <polygon points="290,49 283,44 283,54" fill="#38bdf8" />
+
+          <rect x="294" y="20" width="116" height="58" rx="9" fill={boxFill} stroke="#f59e0b" strokeWidth="2" />
+          <text x="352" y="45" textAnchor="middle" fill="#f59e0b" fontSize="10" fontWeight="700">3. CHECK</text>
+          <text x="352" y="63" textAnchor="middle" fill={ink} fontSize="10" fontWeight="600">Real-Life Link</text>
+
+          <text x="210" y="99" textAnchor="middle" fill={muted} fontSize="10" fontWeight="600">
+            {cleanRule}
+          </text>
+        </svg>
+        <figcaption className={captionClass}>
+          Visual study map for {cleanHeading}: understand the idea first, apply the rule step by step, then check your answer in context.
         </figcaption>
       </figure>
     );

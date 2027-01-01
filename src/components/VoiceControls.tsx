@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Mic, Square, Volume2, Loader2, RotateCcw } from 'lucide-react';
 import { callTranscribeApi, callTtsApi } from '../lib/api';
+import { isLikelyStaticHost } from '../shared/apiBase';
 import type { SupportedLanguage } from '../shared/curriculumData';
 
 export function VoiceInputButton({
@@ -102,6 +103,12 @@ export function VoiceInputButton({
             reader.onerror = () => reject(new Error('Could not read recorded audio.'));
             reader.readAsDataURL(blob);
           });
+          if (isLikelyStaticHost()) {
+            if (!startBrowserRecognitionFallback()) {
+              setError('Voice transcription needs the full hosted server. Please type your question.');
+            }
+            return;
+          }
           const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
           const res = await callTranscribeApi(base64, cleanMime);
           if (res.text) onTranscribed(res.text);
@@ -201,7 +208,7 @@ export function SpeakButton({
     }
     if (forceReplay) stopAudio();
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || isLikelyStaticHost()) {
       speakViaBrowser();
       return;
     }

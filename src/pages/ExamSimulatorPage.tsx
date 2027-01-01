@@ -595,6 +595,11 @@ export function ExamSimulatorPage({
       {/* Phase 1: Setup */}
       {phase === 'setup' && (
         <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+          {isLikelyStaticHost() && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-950 dark:text-amber-100">
+              Built-in CBC practice exam mode is active on GitHub Pages. Click Generate Examination Paper below to launch a timed practice exam with instant local rubric feedback — no backend errors.
+            </div>
+          )}
           {savedDraftExists && (
             <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
               <span>You have an unfinished complete-item exam draft saved locally on this device.</span>

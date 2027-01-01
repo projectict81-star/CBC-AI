@@ -22,8 +22,20 @@ import type { ResearchedResourceRecord } from '../shared/educationalResources';
 import { readOffline } from './offlineStore';
 import type { EducationLevel, SupportedLanguage, UserRole } from '../shared/curriculumData';
 import { formatAuthError } from './security';
+import {
+  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  DEFAULT_FEATURE_FLAGS,
+  DEFAULT_PLATFORM_CUSTOMIZATION,
+  hasAdminPermission,
+  type AdminPermission,
+  type AdminRoleId,
+  type FeatureFlagsMap,
+  type PlatformCustomizationConfig,
+} from '../shared/adminControlTypes';
+import { fetchAdminMe, fetchPublicPlatformConfig } from './adminControlApi';
+import { getAccountStatus, getMyAdminRoleDoc, getPlatformConfigDoc } from './adminControlDb';
 
-const BOOTSTRAPPED_ADMIN_EMAIL = 'projectict81@gmail.com';
+const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_SUPER_ADMIN_EMAIL;
 
 interface AuthContextValue {
   user: User | null;
@@ -31,6 +43,13 @@ interface AuthContextValue {
   authReady: boolean;
   signingIn: boolean;
   isAdmin: boolean;
+  adminRole: AdminRoleId | null;
+  hasPermission: (permission: AdminPermission) => boolean;
+  featureFlags: FeatureFlagsMap;
+  customization: PlatformCustomizationConfig;
+  accountSuspended: boolean;
+  suspendedReason: string | null;
+  refreshPlatformConfig: () => Promise<void>;
   curriculumDocs: CurriculumDocRecord[];
   refreshCurriculumDocs: () => Promise<void>;
   educationUpdates: EducationUpdateRecord[];
@@ -83,12 +102,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return meta?.lastSuccessfulCheck || null;
   });
   const [authError, setAuthError] = useState<string | null>(null);
+  const [adminRole, setAdminRole] = useState<AdminRoleId | null>(null);
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlagsMap>(DEFAULT_FEATURE_FLAGS);
+  const [customization, setCustomization] = useState<PlatformCustomizationConfig>(
+    DEFAULT_PLATFORM_CUSTOMIZATION
+  );
+  const [accountSuspended, setAccountSuspended] = useState(false);
+  const [suspendedReason, setSuspendedReason] = useState<string | null>(null);
   const signInInFlightRef = useRef(false);
 
-  const isAdmin = Boolean(
+  const isLegacySuperAdmin = Boolean(
     user?.emailVerified &&
       (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL || profile?.role === 'admin')
   );
+  const resolvedAdminRole: AdminRoleId | null = isLegacySuperAdmin
+    ? 'super_admin'
+    : adminRole;
+  const isAdmin = Boolean(resolvedAdminRole);
+
+  const hasPermission = useCallback(
+    (permission: AdminPermission) => hasAdminPermission(resolvedAdminRole, permission),
+    [resolvedAdminRole]
+  );
+
+  const refreshPlatformConfig = useCallback(async () => {
+    const [dbFeatures, dbCustom, srvConfig] = await Promise.all([
+      getPlatformConfigDoc<FeatureFlagsMap>('features'),
+      getPlatformConfigDoc<PlatformCustomizationConfig>('customization'),
+      fetchPublicPlatformConfig(),
+    ]);
+    if (dbFeatures) {
+      setFeatureFlags({ ...DEFAULT_FEATURE_FLAGS, ...dbFeatures });
+    } else if (srvConfig?.features) {
+      setFeatureFlags({ ...DEFAULT_FEATURE_FLAGS, ...srvConfig.features });
+    }
+    if (dbCustom) {
+      setCustomization({ ...DEFAULT_PLATFORM_CUSTOMIZATION, ...dbCustom });
+    } else if (srvConfig?.customization) {
+      setCustomization({ ...DEFAULT_PLATFORM_CUSTOMIZATION, ...srvConfig.customization });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPlatformConfig();
+  }, [refreshPlatformConfig]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -194,13 +251,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             );
           }
           setProfile(existing);
-          await Promise.all([
+          const [, , , , , roleDoc, serverMe, acctStatus] = await Promise.all([
             refreshCurriculumDocs(),
             refreshEducationUpdates(),
             refreshExamItemMappings(),
             refreshResearchedResources(),
             refreshLearningProfile(),
+            getMyAdminRoleDoc(firebaseUser.uid),
+            fetchAdminMe().catch(() => null),
+            getAccountStatus(firebaseUser.uid),
           ]);
+          if (serverMe?.role) {
+            setAdminRole(serverMe.role);
+          } else if (roleDoc && roleDoc.active !== false) {
+            setAdminRole(roleDoc.role);
+          } else if (firebaseUser.emailVerified && firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+            setAdminRole('super_admin');
+          } else {
+            setAdminRole(null);
+          }
+          if (acctStatus && acctStatus.status === 'suspended') {
+            setAccountSuspended(true);
+            setSuspendedReason(acctStatus.reason || 'Your account has been temporarily suspended by an administrator.');
+          } else {
+            setAccountSuspended(false);
+            setSuspendedReason(null);
+          }
         } catch (err) {
           setAuthError(
             err instanceof Error && !err.message.includes('{')
@@ -210,6 +286,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setProfile(null);
+        setAdminRole(null);
+        setAccountSuspended(false);
+        setSuspendedReason(null);
         setCurriculumDocs([]);
         setCloudExamItemRecords([]);
         setExamItemMappings(mergeExamItemIndex([]));
@@ -284,6 +363,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         signingIn,
         isAdmin,
+        adminRole: resolvedAdminRole,
+        hasPermission,
+        featureFlags,
+        customization,
+        accountSuspended,
+        suspendedReason,
+        refreshPlatformConfig,
         curriculumDocs,
         refreshCurriculumDocs,
         educationUpdates,

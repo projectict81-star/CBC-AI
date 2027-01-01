@@ -777,6 +777,149 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sessionId", "userId", "role", "text", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Granular administrative role assignment managed exclusively by Super Admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "user_manager", "content_manager", "ai_manager", "community_moderator", "curriculum_manager", "analytics_viewer", "technical_admin"] },
+        "active": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 240 },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "active", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative action audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["users", "roles", "features", "ai", "content", "community", "security", "backup", "customization"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "category", "action", "summary", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Platform feature flags, AI configuration, customization, maintenance, and certificate settings.",
+      "type": "object",
+      "properties": {
+        "configKey": { "type": "string", "enum": ["features", "ai", "customization", "maintenance", "certificates"] },
+        "payloadJson": { "type": "string", "maxLength": 40000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configKey", "payloadJson", "updatedByUid", "updatedAt"]
+    },
+    "PromptVersion": {
+      "title": "PromptVersion",
+      "description": "Immutable snapshot of AI assistant instructions for history and rollback.",
+      "type": "object",
+      "properties": {
+        "assistantKey": { "type": "string", "enum": ["tutor", "voice_tutor", "teacher", "exam"] },
+        "versionNumber": { "type": "integer" },
+        "promptText": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assistantKey", "versionNumber", "promptText", "createdByUid", "createdAt"]
+    },
+    "TeacherVerification": {
+      "title": "TeacherVerification",
+      "description": "Teacher verification request reviewed by User Managers or Super Admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "schoolName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "district": { "type": "string", "maxLength": 100 },
+        "subjects": { "type": "string", "maxLength": 240 },
+        "registrationRef": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "schoolName", "status", "createdAt", "updatedAt"]
+    },
+    "AccountStatus": {
+      "title": "AccountStatus",
+      "description": "Administrative account standing (active/suspended/warning).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended", "warned"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "status", "updatedByUid", "updatedAt"]
+    },
+    "SecurityAlert": {
+      "title": "SecurityAlert",
+      "description": "Tracked security alert or suspicious activity notice for Technical Admins and Super Admins.",
+      "type": "object",
+      "properties": {
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "details": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "resolved"] },
+        "source": { "type": "string", "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["severity", "title", "status", "createdAt", "updatedAt"]
+    },
+    "BackupRecord": {
+      "title": "BackupRecord",
+      "description": "Immutable backup snapshot metadata and SHA-256 integrity checksum.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "scope": { "type": "string", "maxLength": 240 },
+        "recordCount": { "type": "integer" },
+        "sizeBytes": { "type": "integer" },
+        "sha256": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["completed", "restored"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "recordCount", "sizeBytes", "sha256", "status", "createdByUid", "createdAt"]
+    },
+    "CurriculumCatalogItem": {
+      "title": "CurriculumCatalogItem",
+      "description": "Managed subjects, education levels, topics, quizzes, official materials, and certificate templates.",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["subject", "level", "topic", "quiz", "official_material", "certificate_template"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "level": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "resourceUrl": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "title", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -935,6 +1078,42 @@
     "/voiceSessions/{sessionId}/turns/{turnId}": {
       "schema": { "$ref": "#/entities/VoiceTurn" },
       "description": "Owner-private text transcript turns inside a voice tutoring session."
+    },
+    "/adminRoles/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Granular administrative role assignments."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit logs."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Feature flags, AI configuration, customization, maintenance, and certificate config."
+    },
+    "/promptVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/PromptVersion" },
+      "description": "AI prompt instruction version history and rollback snapshots."
+    },
+    "/teacherVerifications/{requestId}": {
+      "schema": { "$ref": "#/entities/TeacherVerification" },
+      "description": "Teacher verification applications reviewed by admins."
+    },
+    "/accountStatuses/{userId}": {
+      "schema": { "$ref": "#/entities/AccountStatus" },
+      "description": "Account standing (active/warned/suspended)."
+    },
+    "/securityAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SecurityAlert" },
+      "description": "Security alerts and suspicious activity logs."
+    },
+    "/backupRecords/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupRecord" },
+      "description": "Metadata and SHA-256 checksums of downloaded backups."
+    },
+    "/curriculumCatalog/{itemId}": {
+      "schema": { "$ref": "#/entities/CurriculumCatalogItem" },
+      "description": "Managed subjects, levels, topics, quizzes, official materials, and certificates."
     }
   }
 }

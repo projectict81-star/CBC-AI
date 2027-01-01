@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   deleteFlashcard,
   deleteMistakeEntry,
@@ -104,6 +105,10 @@ export function StudyHubPage({
 
   async function generatePlan() {
     if (!user || !online || planBusy) return;
+    if (isLikelyStaticHost()) {
+      flash(STATIC_HOST_405_MESSAGE);
+      return;
+    }
     setPlanBusy(true);
     try {
       const perf = await listPerformanceRecords(user.uid).catch(() => []);
@@ -154,6 +159,10 @@ export function StudyHubPage({
 
   async function generateCards() {
     if (!user || !online || fcBusy) return;
+    if (isLikelyStaticHost()) {
+      flash(STATIC_HOST_405_MESSAGE);
+      return;
+    }
     setFcBusy(true);
     try {
       const res = await callFlashcardsGenerateApi({

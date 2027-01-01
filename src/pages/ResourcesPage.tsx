@@ -3,6 +3,7 @@ import { AppSelect } from '../components/CustomSelect';
 import { ExternalLink, Loader2, Search } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import { callNcdcSearchApi, type SourceCitation } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import { NCDC_REFERENCE_URL } from '../shared/curriculumData';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { EducationalResourceResearchPanel } from '../components/EducationalResourceResearchPanel';
@@ -38,8 +39,13 @@ export function ResourcesPage({ onTeachTopic, onPracticeExam }: ResourcesPagePro
   async function handleLiveSearch(e: React.FormEvent) {
     e.preventDefault();
     if (!liveQuery.trim()) return;
-    setLiveLoading(true);
     setLiveError(null);
+    if (isLikelyStaticHost()) {
+      setLiveSummary(STATIC_HOST_405_MESSAGE);
+      setLiveSources([]);
+      return;
+    }
+    setLiveLoading(true);
     try {
       const res = await callNcdcSearchApi({ query: liveQuery.trim() });
       setLiveSummary(res.summary);

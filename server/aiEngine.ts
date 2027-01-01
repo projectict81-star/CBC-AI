@@ -131,6 +131,32 @@ const stats = {
   errorCounts: {} as Record<string, number>,
 };
 
+type AiTelemetrySink = (event: {
+  feature: string;
+  ok: boolean;
+  latencyMs?: number;
+  errorKind?: string;
+  errorMessage?: string;
+}) => void;
+
+let telemetrySink: AiTelemetrySink | null = null;
+
+export function setAiTelemetrySink(fn: AiTelemetrySink) {
+  telemetrySink = fn;
+}
+
+function emitTelemetry(
+  routeLabel: string,
+  event: { ok: boolean; latencyMs?: number; errorKind?: string; errorMessage?: string }
+) {
+  if (!telemetrySink || routeLabel === 'admin-prompt-test') return;
+  try {
+    telemetrySink({ feature: routeLabel, ...event });
+  } catch {
+    // Telemetry must never break AI execution
+  }
+}
+
 function getModelHealth(model: string): ModelHealth {
   let h = modelHealthMap.get(model);
   if (!h) {
@@ -590,6 +616,7 @@ export async function executeWithResilience(
     const hit = readCache(opts.cacheKey);
     if (hit) {
       stats.cacheHits++;
+      emitTelemetry(opts.routeLabel, { ok: true, latencyMs: Date.now() - startedAt });
       return {
         interaction: {
           output_text: hit.output_text,
@@ -686,6 +713,8 @@ export async function executeWithResilience(
             );
           }
 
+          const durationMs = Date.now() - startedAt;
+          emitTelemetry(opts.routeLabel, { ok: true, latencyMs: durationMs });
           return {
             interaction,
             modelUsed: model,
@@ -693,7 +722,7 @@ export async function executeWithResilience(
             usedFallbackModel,
             webSearchSkippedDueToQuota,
             attempts,
-            durationMs: Date.now() - startedAt,
+            durationMs,
           };
         } catch (err) {
           const classified = classifyAiError(err, allowWebSearch);
@@ -710,11 +739,23 @@ export async function executeWithResilience(
 
           // Permanent API key / auth error — NEVER retry, NEVER switch models blindly
           if (classified.kind === 'CONFIG_ERROR' && classified.httpStatus === 403) {
+            emitTelemetry(opts.routeLabel, {
+              ok: false,
+              latencyMs: Date.now() - startedAt,
+              errorKind: classified.kind,
+              errorMessage: classified.userMessage,
+            });
             throw classified;
           }
 
           // Invalid input (400) — NEVER retry
           if (classified.kind === 'BAD_REQUEST') {
+            emitTelemetry(opts.routeLabel, {
+              ok: false,
+              latencyMs: Date.now() - startedAt,
+              errorKind: classified.kind,
+              errorMessage: classified.userMessage,
+            });
             throw classified;
           }
 
@@ -771,15 +812,21 @@ export async function executeWithResilience(
       }
     }
 
-    throw (
+    const finalError =
       lastError ||
       new ClassifiedAiError({
         kind: 'TEMPORARY_FAILURE',
         httpStatus: 503,
         retryable: true,
         userMessage: 'The AI service is temporarily unavailable. Please try again in a moment.',
-      })
-    );
+      });
+    emitTelemetry(opts.routeLabel, {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      errorKind: finalError.kind,
+      errorMessage: finalError.userMessage,
+    });
+    throw finalError;
   };
 
   if (opts.cacheKey) {

@@ -11,6 +11,7 @@ import {
 } from '../shared/curriculumData';
 import { useAuth } from '../lib/authContext';
 import { callTeacherApi, callTutorApi, type SourceCitation } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   deleteLessonPlan,
   listLessonPlans,
@@ -85,9 +86,13 @@ export function TeacherPage() {
 
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setSavedMessage(null);
+    if (isLikelyStaticHost()) {
+      setSavedMessage(STATIC_HOST_405_MESSAGE);
+      return;
+    }
+    setLoading(true);
     try {
       const snippets = matchCurriculumSnippets(curriculumDocs, {
         classLevel,
@@ -151,8 +156,12 @@ export function TeacherPage() {
   async function handleAskTeacher(e: React.FormEvent) {
     e.preventDefault();
     if (!askQuestion.trim()) return;
-    setAskLoading(true);
     setError(null);
+    if (isLikelyStaticHost()) {
+      setAskReply(STATIC_HOST_405_MESSAGE);
+      return;
+    }
+    setAskLoading(true);
     try {
       const snippets = matchCurriculumSnippets(curriculumDocs, {
         classLevel,

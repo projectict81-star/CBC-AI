@@ -39,6 +39,28 @@ service cloud.firestore {
       );
     }
 
+    function hasActiveAdminRoleDoc() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true;
+    }
+
+    function callerAdminRole() {
+      return get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role;
+    }
+
+    function isSuperAdmin() {
+      return isAdmin() || (hasActiveAdminRoleDoc() && callerAdminRole() == 'super_admin');
+    }
+
+    function isAnyAdmin() {
+      return isSuperAdmin() || hasActiveAdminRoleDoc();
+    }
+
+    function hasAdminRole(allowedRoles) {
+      return isSuperAdmin() || (hasActiveAdminRoleDoc() && callerAdminRole() in allowedRoles);
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -1568,6 +1590,256 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(sessionId) && isValidId(turnId) && isVerified() && (isAdmin() || (resource != null && isOwner(existing().userId)));
       }
+    }
+
+    // =========================================================================
+    // Advanced Super Admin Control Centre Collections
+    // =========================================================================
+
+    function isValidAdminRoleDoc(data) {
+      return data.keys().hasAll(['userId', 'role', 'active', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'role', 'active', 'note', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidOptionalString(data, 'displayName', 120)
+        && data.role in ['super_admin', 'user_manager', 'content_manager', 'ai_manager', 'community_moderator', 'curriculum_manager', 'analytics_viewer', 'technical_admin']
+        && data.active is bool
+        && isValidOptionalString(data, 'note', 240)
+        && isValidId(data.assignedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorRole', 'category', 'action', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'category', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && isValidOptionalString(data, 'actorName', 120)
+        && data.actorRole is string && data.actorRole.size() >= 2 && data.actorRole.size() <= 40
+        && data.category in ['users', 'roles', 'features', 'ai', 'content', 'community', 'security', 'backup', 'customization']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 120
+        && isValidOptionalString(data, 'targetType', 60)
+        && isValidOptionalString(data, 'targetId', 128)
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll(['configKey', 'payloadJson', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['configKey', 'payloadJson', 'updatedByUid', 'updatedAt'])
+        && data.configKey in ['features', 'ai', 'customization', 'maintenance', 'certificates']
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 40000
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromptVersion(data) {
+      return data.keys().hasAll(['assistantKey', 'versionNumber', 'promptText', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['assistantKey', 'versionNumber', 'promptText', 'note', 'createdByUid', 'createdByName', 'createdAt'])
+        && data.assistantKey in ['tutor', 'voice_tutor', 'teacher', 'exam']
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 100000
+        && data.promptText is string && data.promptText.size() >= 20 && data.promptText.size() <= 4000
+        && isValidOptionalString(data, 'note', 240)
+        && isValidId(data.createdByUid)
+        && isValidOptionalString(data, 'createdByName', 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeacherVerification(data) {
+      return data.keys().hasAll(['userId', 'schoolName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'schoolName', 'district', 'subjects', 'registrationRef', 'status', 'reviewNote', 'reviewedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidOptionalString(data, 'displayName', 120)
+        && data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 160
+        && isValidOptionalString(data, 'district', 100)
+        && isValidOptionalString(data, 'subjects', 240)
+        && isValidOptionalString(data, 'registrationRef', 100)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidOptionalString(data, 'reviewNote', 400)
+        && isValidOptionalString(data, 'reviewedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountStatus(data) {
+      return data.keys().hasAll(['userId', 'status', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'status', 'reason', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.status in ['active', 'suspended', 'warned']
+        && isValidOptionalString(data, 'reason', 400)
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityAlert(data) {
+      return data.keys().hasAll(['severity', 'title', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['severity', 'title', 'details', 'status', 'source', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && isValidOptionalString(data, 'details', 600)
+        && data.status in ['open', 'acknowledged', 'resolved']
+        && isValidOptionalString(data, 'source', 80)
+        && isValidOptionalString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBackupRecord(data) {
+      return data.keys().hasAll(['label', 'recordCount', 'sizeBytes', 'sha256', 'status', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['label', 'scope', 'recordCount', 'sizeBytes', 'sha256', 'status', 'createdByUid', 'createdByName', 'createdAt'])
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 120
+        && isValidOptionalString(data, 'scope', 240)
+        && data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 1000000
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 500000000
+        && data.sha256 is string && data.sha256.size() >= 32 && data.sha256.size() <= 128
+        && data.status in ['completed', 'restored']
+        && isValidId(data.createdByUid)
+        && isValidOptionalString(data, 'createdByName', 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCurriculumCatalogItem(data) {
+      return data.keys().hasAll(['itemType', 'title', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['itemType', 'title', 'level', 'subject', 'description', 'resourceUrl', 'status', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && data.itemType in ['subject', 'level', 'topic', 'quiz', 'official_material', 'certificate_template']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && isValidOptionalString(data, 'level', 40)
+        && isValidOptionalString(data, 'subject', 80)
+        && isValidOptionalString(data, 'description', 1000)
+        && isValidOptionalUrl(data, 'resourceUrl', 400)
+        && data.status in ['draft', 'published', 'archived']
+        && isValidOptionalString(data, 'updatedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /adminRoles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAnyAdmin());
+      allow list: if isAnyAdmin();
+      allow create: if isValidId(userId) && isSuperAdmin()
+        && isValidAdminRoleDoc(incoming())
+        && incoming().userId == userId
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isSuperAdmin()
+        && resource != null
+        && isValidAdminRoleDoc(incoming())
+        && incoming().userId == userId
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get, list: if hasAdminRole(['super_admin', 'technical_admin', 'user_manager']);
+      allow create: if isValidId(logId) && isAnyAdmin()
+        && isValidAdminAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if configId in ['features', 'customization', 'maintenance', 'certificates']
+        || (configId == 'ai' && hasAdminRole(['super_admin', 'ai_manager', 'technical_admin']));
+      allow list: if isAnyAdmin();
+      allow create, update: if isValidId(configId)
+        && isValidPlatformConfig(incoming())
+        && incoming().configKey == configId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'features' && hasAdminRole(['super_admin', 'technical_admin']))
+          || (configId == 'ai' && hasAdminRole(['super_admin', 'ai_manager']))
+          || (configId in ['customization', 'maintenance'] && hasAdminRole(['super_admin', 'technical_admin', 'content_manager']))
+          || (configId == 'certificates' && hasAdminRole(['super_admin', 'content_manager']))
+        );
+      allow delete: if false;
+    }
+
+    match /promptVersions/{versionId} {
+      allow get, list: if hasAdminRole(['super_admin', 'ai_manager']);
+      allow create: if isValidId(versionId) && hasAdminRole(['super_admin', 'ai_manager'])
+        && isValidPromptVersion(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /teacherVerifications/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        hasAdminRole(['super_admin', 'user_manager'])
+        || (resource != null && isOwner(existing().userId))
+      );
+      allow list: if hasAdminRole(['super_admin', 'user_manager'])
+        || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(requestId) && isVerified()
+        && isValidTeacherVerification(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && hasAdminRole(['super_admin', 'user_manager'])
+        && resource != null
+        && isValidTeacherVerification(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /accountStatuses/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAnyAdmin());
+      allow list: if isAnyAdmin();
+      allow create, update: if isValidId(userId)
+        && hasAdminRole(['super_admin', 'user_manager', 'community_moderator'])
+        && userId != request.auth.uid
+        && isValidAccountStatus(incoming())
+        && incoming().userId == userId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /securityAlerts/{alertId} {
+      allow get, list: if hasAdminRole(['super_admin', 'technical_admin']);
+      allow create: if isValidId(alertId) && isAnyAdmin()
+        && isValidSecurityAlert(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(alertId) && hasAdminRole(['super_admin', 'technical_admin'])
+        && resource != null
+        && isValidSecurityAlert(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /backupRecords/{backupId} {
+      allow get, list: if hasAdminRole(['super_admin', 'technical_admin']);
+      allow create: if isValidId(backupId) && hasAdminRole(['super_admin', 'technical_admin'])
+        && isValidBackupRecord(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /curriculumCatalog/{itemId} {
+      allow get, list: if true;
+      allow create: if isValidId(itemId) && hasAdminRole(['super_admin', 'curriculum_manager', 'content_manager'])
+        && isValidCurriculumCatalogItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && hasAdminRole(['super_admin', 'curriculum_manager', 'content_manager'])
+        && resource != null
+        && isValidCurriculumCatalogItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && hasAdminRole(['super_admin', 'curriculum_manager']);
     }
   }
 }

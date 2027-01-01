@@ -23,6 +23,7 @@ import {
   callUnebMasterApi,
   type UnebMasterAnalysis,
 } from '../lib/unebApi';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import { saveFlashcard, saveMistakeEntry } from '../lib/db';
 import { matchExamItemMappings } from '../shared/examItemIndex';
 import {
@@ -187,10 +188,12 @@ export function UnebMasterPage({
       });
       return;
     }
-    if (!online) {
+    if (!online || isLikelyStaticHost()) {
       setError({
-        message: 'You are offline. Live AI analysis needs internet, but you can open your saved explanations below.',
-        retryable: true,
+        message: !online
+          ? 'You are offline. Live AI analysis needs internet, but you can open your saved explanations below.'
+          : STATIC_HOST_405_MESSAGE,
+        retryable: !isLikelyStaticHost(),
       });
       setShowSavedPanel(true);
       return;
@@ -296,8 +299,12 @@ export function UnebMasterPage({
 
   async function handleCreateFlashcards() {
     if (!result || makingCards) return;
-    if (!online) {
-      showNotice('Connect to the internet to generate AI flashcards.');
+    if (!online || isLikelyStaticHost()) {
+      showNotice(
+        !online
+          ? 'Connect to the internet to generate AI flashcards.'
+          : STATIC_HOST_405_MESSAGE
+      );
       return;
     }
     setMakingCards(true);

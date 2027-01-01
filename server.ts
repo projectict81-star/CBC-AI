@@ -14,6 +14,7 @@ import {
   executeWithResilience,
   extractCitationsFromInteraction,
   getAiDiagnostics,
+  setAiTelemetrySink,
 } from './server/aiEngine.ts';
 import {
   buildSubjectIntelligenceDirective,
@@ -24,6 +25,17 @@ import { registerCurriculumUpdateRoutes } from './server/curriculumMonitor.ts';
 import { registerExamItemRoutes } from './server/examItemRoutes.ts';
 import { registerResearchRoutes } from './server/researchRoutes.ts';
 import { attachVoiceLiveWebSocket, registerVoiceLiveRoutes } from './server/voiceLiveRoutes.ts';
+import {
+  enforceDailyAiCapMiddleware,
+  getRuntimeAiConfig,
+  getRuntimeFeatureFlags,
+  hydratePlatformConfigFromFirestore,
+  isFeatureEnabledServer,
+  recordAiUsageEvent,
+  registerAdminControlRoutes,
+  requireFeatureEnabled,
+  setActiveVoiceSessionsCount,
+} from './server/adminControlRoutes.ts';
 import { buildEducationUpdatesPromptBlock } from './src/shared/curriculumUpdates.ts';
 import { buildTopicItemIntelligenceBlock, detectTopicItemQueryIntent } from './src/shared/examItemIndex.ts';
 import {
@@ -117,7 +129,20 @@ function aiRateLimitMiddleware(req: Request, res: Response, next: NextFunction) 
   next();
 }
 
-const aiGuard = [requireSameOriginIfPresent, requireFirebaseAuth, aiRateLimitMiddleware];
+setAiTelemetrySink((event) => {
+  recordAiUsageEvent(event);
+});
+
+function getDynamicTextModels() {
+  const cfg = getRuntimeAiConfig();
+  const primary = cfg.primaryTextModel || FAST_RELIABLE_MODEL;
+  const fallbacks = Array.from(
+    new Set([cfg.fallbackTextModel || PRIMARY_REASONING_MODEL, FAST_RELIABLE_MODEL, SECONDARY_FALLBACK_MODEL])
+  ).filter((m) => m !== primary);
+  return { primary, fallbacks };
+}
+
+const aiGuard = [requireSameOriginIfPresent, requireFirebaseAuth, aiRateLimitMiddleware, enforceDailyAiCapMiddleware];
 
 // Create an AbortController that cancels Gemini work ONLY if client disconnects mid-response
 function bindClientAbort(req: Request, res: Response): AbortController {
@@ -521,7 +546,7 @@ app.get('/api/ai-status', requireSameOriginIfPresent, requireFirebaseAuth, (_req
 });
 
 // 1. Student AI, Mathematics AI & Ask My Teacher AI
-app.post('/api/tutor', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/tutor', ...aiGuard, requireFeatureEnabled('ai_tutor'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = TutorRequestSchema.safeParse(req.body);
@@ -716,11 +741,12 @@ At the VERY END of your response (after "Source Basis:"), append this single-lin
         })
       : undefined;
 
-    // Use fast reliable model as primary to prevent timeouts & quota blowups; escalate/fallback to gemini-helium
+    // Use dynamic primary/fallback models configured in AI Management Centre
+    const { primary: tutorPrimaryModel, fallbacks: tutorFallbackModels } = getDynamicTextModels();
     const execResult = await executeWithResilience(ai, {
       routeLabel: 'tutor',
-      primaryModel: FAST_RELIABLE_MODEL,
-      fallbackModels: STANDARD_FALLBACKS,
+      primaryModel: tutorPrimaryModel,
+      fallbackModels: tutorFallbackModels,
       wantsWebSearch: data.useWebGrounding,
       cacheKey,
       timeoutMs: hasImages ? 40_000 : 28_000,
@@ -778,7 +804,7 @@ At the VERY END of your response (after "Source Basis:"), append this single-lin
 });
 
 // 2. Teacher AI Assistant (Lesson plans, Schemes of Work, Rubrics, Notes, Differentiated Guides)
-app.post('/api/teacher', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/teacher', ...aiGuard, requireFeatureEnabled('presentation_maker'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = TeacherRequestSchema.safeParse(req.body);
@@ -836,10 +862,11 @@ ${snippetContext}`;
         })
       : undefined;
 
+    const { primary: teacherPrimaryModel, fallbacks: teacherFallbackModels } = getDynamicTextModels();
     const execResult = await executeWithResilience(ai, {
       routeLabel: 'teacher',
-      primaryModel: FAST_RELIABLE_MODEL,
-      fallbackModels: STANDARD_FALLBACKS,
+      primaryModel: teacherPrimaryModel,
+      fallbackModels: teacherFallbackModels,
       wantsWebSearch: data.useWebGrounding,
       cacheKey,
       timeoutMs: 38_000,
@@ -882,7 +909,7 @@ ${snippetContext}`;
 });
 
 // 3. Competence-Based Question Generator (Structured JSON)
-app.post('/api/questions', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/questions', ...aiGuard, requireFeatureEnabled('examination_centre'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = QuestionsRequestSchema.safeParse(req.body);
@@ -918,10 +945,11 @@ Clearly label every item as a suggested practice question — never pretend it i
 RETRIEVED NCDC CONTEXT:
 ${snippetContext}`;
 
+    const { primary: qPrimaryModel, fallbacks: qFallbackModels } = getDynamicTextModels();
     const execResult = await executeWithResilience(ai, {
       routeLabel: 'questions',
-      primaryModel: FAST_RELIABLE_MODEL,
-      fallbackModels: STANDARD_FALLBACKS,
+      primaryModel: qPrimaryModel,
+      fallbackModels: qFallbackModels,
       timeoutMs: 35_000,
       abortSignal: ac.signal,
       buildRequest: (model) => ({
@@ -996,7 +1024,7 @@ ${snippetContext}`;
 });
 
 // 4. Mark / Evaluate Student Answer with Competency Evidence (never cached — private learner work)
-app.post('/api/evaluate', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/evaluate', ...aiGuard, requireFeatureEnabled('examination_centre'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = EvaluateRequestSchema.safeParse(req.body);
@@ -1093,7 +1121,7 @@ ${data.studentAnswer}`,
 });
 
 // 5. Text-to-Speech (Spoken explanations via gemini-3.8-flash-lite-tts)
-app.post('/api/tts', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/tts', ...aiGuard, requireFeatureEnabled('ai_tutor'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = TtsRequestSchema.safeParse(req.body);
@@ -1157,7 +1185,7 @@ app.post('/api/tts', ...aiGuard, async (req: Request, res: Response) => {
 });
 
 // 6. Audio Transcription (Voice questions via gemini-3.5-transcribe)
-app.post('/api/transcribe', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/transcribe', ...aiGuard, requireFeatureEnabled('ai_tutor'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = TranscribeRequestSchema.safeParse(req.body);
@@ -1267,7 +1295,7 @@ app.post('/api/ncdc-search', ...aiGuard, async (req: Request, res: Response) => 
 });
 
 // 8. Subject Answering Techniques & Academic Response Intelligence Engine
-app.post('/api/answering', ...aiGuard, async (req: Request, res: Response) => {
+app.post('/api/answering', ...aiGuard, requireFeatureEnabled('ai_tutor'), async (req: Request, res: Response) => {
   const ac = bindClientAbort(req, res);
   try {
     const parsed = AnsweringRequestSchema.safeParse(req.body);
@@ -1635,6 +1663,26 @@ registerVoiceLiveRoutes(app, {
   requireSameOrigin: requireSameOriginIfPresent,
   requireAuth: requireFirebaseAuth,
   aiRateLimitMiddleware,
+  isVoiceEnabled: () => isFeatureEnabledServer('voice_ai_tutor'),
+  getDailyVoiceLimit: () => getRuntimeAiConfig().dailyVoiceSessionsPerUser || 40,
+  getDisabledMessage: () => getRuntimeFeatureFlags().voice_ai_tutor?.disabledMessage || '',
+  onActiveSessionsChange: (count) => setActiveVoiceSessionsCount(count),
+  onVoiceSessionEvent: (event) =>
+    recordAiUsageEvent({
+      feature: 'voice_ai_tutor',
+      ok: event.ok,
+      errorKind: event.errorKind,
+      errorMessage: event.errorMessage,
+      isVoiceSession: event.isVoiceSession,
+    }),
+});
+
+registerAdminControlRoutes(app, {
+  ai,
+  requireSameOrigin: requireSameOriginIfPresent,
+  requireAuth: requireFirebaseAuth,
+  aiRateLimitMiddleware,
+  sendClassifiedError,
 });
 
 // Explicit JSON 404 for unknown API routes
@@ -1658,6 +1706,7 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+  void hydratePlatformConfigFromFirestore().catch(() => {});
 
   if (!isProd) {
     const vite = await createViteServer({

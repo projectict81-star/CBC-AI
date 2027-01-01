@@ -106,9 +106,15 @@ function cleanupExpiredTickets() {
 
 setInterval(cleanupExpiredTickets, 30_000).unref();
 
+let onActiveSessionsChangeCallback: ((count: number) => void) | null = null;
+let onVoiceSessionEventCallback:
+  | ((event: { ok: boolean; errorKind?: string; errorMessage?: string; isVoiceSession?: boolean }) => void)
+  | null = null;
+
 function incrementActiveUser(uid: string) {
   globalActiveSessions += 1;
   activeSessionsByUser.set(uid, (activeSessionsByUser.get(uid) || 0) + 1);
+  onActiveSessionsChangeCallback?.(globalActiveSessions);
 }
 
 function decrementActiveUser(uid: string) {
@@ -119,6 +125,7 @@ function decrementActiveUser(uid: string) {
   } else {
     activeSessionsByUser.set(uid, next);
   }
+  onActiveSessionsChangeCallback?.(globalActiveSessions);
 }
 
 function isOriginAllowedForWs(req: http.IncomingMessage): boolean {
@@ -192,21 +199,41 @@ export function registerVoiceLiveRoutes(
     requireSameOrigin: (req: Request, res: Response, next: NextFunction) => unknown;
     requireAuth: (req: Request, res: Response, next: NextFunction) => unknown;
     aiRateLimitMiddleware: (req: Request, res: Response, next: NextFunction) => unknown;
+    isVoiceEnabled?: () => boolean;
+    getDailyVoiceLimit?: () => number;
+    getDisabledMessage?: () => string;
+    onActiveSessionsChange?: (count: number) => void;
+    onVoiceSessionEvent?: (event: {
+      ok: boolean;
+      errorKind?: string;
+      errorMessage?: string;
+      isVoiceSession?: boolean;
+    }) => void;
   }
 ) {
+  onActiveSessionsChangeCallback = deps.onActiveSessionsChange || null;
+  onVoiceSessionEventCallback = deps.onVoiceSessionEvent || null;
+
   // Public non-sensitive capability probe (lets static hosts detect live backend availability)
   app.get('/api/voice/status', (_req: Request, res: Response) => {
     const hasKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
+    const enabled = deps.isVoiceEnabled ? deps.isVoiceEnabled() : true;
     return res.json({
-      available: hasKey,
+      available: hasKey && enabled,
       model: VOICE_LIVE_MODEL,
       wsPath: VOICE_WS_PATH,
       maxDurationSec: VOICE_MAX_SESSION_SEC,
       inputSampleRate: VOICE_INPUT_SAMPLE_RATE,
       outputSampleRate: VOICE_OUTPUT_SAMPLE_RATE,
-      ...(hasKey
-        ? {}
-        : { reason: 'Voice AI Tutor backend is waiting for GEMINI_API_KEY in Settings > Secrets.' }),
+      ...(!hasKey
+        ? { reason: 'Voice AI Tutor backend is waiting for GEMINI_API_KEY in Settings > Secrets.' }
+        : !enabled
+          ? {
+              reason:
+                deps.getDisabledMessage?.() ||
+                'Voice AI Tutor is temporarily disabled by an administrator.',
+            }
+          : {}),
     });
   });
 
@@ -259,6 +286,15 @@ export function registerVoiceLiveRoutes(
     deps.requireAuth,
     deps.aiRateLimitMiddleware,
     (req: Request, res: Response) => {
+      if (deps.isVoiceEnabled && !deps.isVoiceEnabled()) {
+        return res.status(503).json({
+          error:
+            deps.getDisabledMessage?.() ||
+            'Voice AI Tutor is temporarily disabled by an administrator.',
+          errorKind: 'FEATURE_DISABLED',
+          retryable: false,
+        });
+      }
       if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_API_KEY.trim()) {
         return res.status(503).json({
           error: 'Voice AI Tutor is not configured yet. Please check Settings > Secrets.',
@@ -303,9 +339,12 @@ export function registerVoiceLiveRoutes(
         });
       }
 
-      if (bucket.sessionsToday >= MAX_DAILY_SESSIONS_PER_USER) {
+      const dailyLimit = deps.getDailyVoiceLimit
+        ? deps.getDailyVoiceLimit()
+        : MAX_DAILY_SESSIONS_PER_USER;
+      if (bucket.sessionsToday >= dailyLimit) {
         return res.status(429).json({
-          error: `You have reached today's limit of ${MAX_DAILY_SESSIONS_PER_USER} voice tutor sessions. Please try again tomorrow.`,
+          error: `You have reached today's limit of ${dailyLimit} voice tutor sessions. Please try again tomorrow.`,
           errorKind: 'DAILY_LIMIT',
           retryable: false,
         });
@@ -356,6 +395,7 @@ export function registerVoiceLiveRoutes(
       bucket.sessionsToday += 1;
       bucket.lastMintAt = now;
       userUsageBuckets.set(uid, bucket);
+      onVoiceSessionEventCallback?.({ ok: true, isVoiceSession: true });
 
       return res.json({
         ticket,
@@ -593,6 +633,12 @@ async function bridgeLiveSession(clientWs: WebSocket, ticket: EphemeralTicket) {
     liveSession = await sessionPromise;
   } catch (err) {
     const info = sanitizeVoiceError(err);
+    onVoiceSessionEventCallback?.({
+      ok: false,
+      errorKind: info.code,
+      errorMessage: info.message,
+      isVoiceSession: false,
+    });
     sendJson(clientWs, {
       type: 'error',
       message: info.message,

@@ -29,10 +29,12 @@ import {
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
+import { PlatformBanner } from './components/PlatformBanner';
 import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
 import { NotificationBell } from './components/NotificationBell';
 import { CommunityHubPage } from './pages/CommunityHubPage';
 import { VoiceTutorPage } from './pages/VoiceTutorPage';
+import type { FeatureKey } from './shared/adminControlTypes';
 import { saveFlashcard, saveMistakeEntry } from './lib/db';
 import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
 import type { PageKey } from './pages/HomePage';
@@ -151,6 +153,10 @@ function AppShell() {
     signingIn,
     authError,
     lastCurriculumSyncDate,
+    featureFlags,
+    customization,
+    accountSuspended,
+    suspendedReason,
     clearAuthError,
     signInWithGoogle,
   } = useAuth();
@@ -285,7 +291,7 @@ function AppShell() {
             onClick={() => navigate('home')}
             className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            Uganda CBC AI
+            {customization.brandName || 'Uganda CBC AI'}
           </button>
           <NotificationBell onNavigate={navigate} variant="dark" />
         </div>
@@ -481,8 +487,52 @@ function AppShell() {
               </span>
             </div>
           )}
+          <PlatformBanner />
           <UpdateNotificationBanner onOpenResources={() => navigate('resources')} />
+          {accountSuspended && page !== 'admin' && (
+            <div className="bg-red-50 dark:bg-red-950/70 border-b border-red-300 dark:border-red-900 px-4 py-2.5 text-xs text-red-900 dark:text-red-200 text-center">
+              <strong>Account Restricted:</strong> {suspendedReason || 'Please contact an administrator for assistance.'}
+            </div>
+          )}
           <Suspense fallback={<PageLoading />}>
+            {(() => {
+              const pageToFeature: Partial<Record<PageKey, FeatureKey>> = {
+                'student-ai': 'ai_tutor',
+                'math-tutor': 'ai_tutor',
+                'answering-coach': 'ai_tutor',
+                'voice-tutor': 'voice_ai_tutor',
+                community: 'community_chat',
+                'teaching-board': 'virtual_classroom',
+                'uneb-master': 'examination_centre',
+                'question-bank': 'examination_centre',
+                'exam-simulator': 'examination_centre',
+                'teacher-ai': 'presentation_maker',
+                'my-progress': 'learning_dashboard',
+                resources: 'resource_library',
+              };
+              const mappedKey = pageToFeature[page];
+              const flag = mappedKey ? featureFlags[mappedKey] : undefined;
+              if (flag && !flag.enabled && !isAdmin) {
+                return (
+                  <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-3">
+                    <h2 className="text-xl font-bold text-[#0b1d36] dark:text-white">
+                      {flag.label} Temporarily Paused
+                    </h2>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                      {flag.disabledMessage || 'This module is currently paused by an administrator.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigate('home')}
+                      className="px-4 py-2 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold hover:bg-[#0a5236]"
+                    >
+                      Back to Home
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <>
             {page === 'home' && <HomePage onNavigate={navigate} />}
             {page === 'uneb-master' && (
               <UnebMasterPage
@@ -626,6 +676,9 @@ function AppShell() {
               />
             )}
             {page === 'admin' && <AdminPage />}
+                </>
+              );
+            })()}
           </Suspense>
         </main>
 

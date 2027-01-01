@@ -16,6 +16,7 @@ import { AppSelect } from './CustomSelect';
 import { MathMarkdown } from './MathMarkdown';
 import { useAuth } from '../lib/authContext';
 import { callResearchAnalyzeApi, type ResearchAnalyzeResponse } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   deleteResearchedResource,
   listResearchedResourcesForReview,
@@ -123,6 +124,10 @@ export function EducationalResourceResearchPanel({
     setNotice(null);
     if (!url.trim() && manualNotes.trim().length < 30) {
       setError('Paste a valid educational URL (e.g., a YouTube lesson link) or enter at least 30 characters of lesson notes.');
+      return;
+    }
+    if (isLikelyStaticHost()) {
+      setNotice(STATIC_HOST_405_MESSAGE);
       return;
     }
     setAnalyzing(true);

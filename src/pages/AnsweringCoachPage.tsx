@@ -34,6 +34,7 @@ import {
   type ImageUploadPayload,
   type SourceCitation,
 } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   deleteAnsweringTechnique,
   listAnsweringTechniques,
@@ -299,16 +300,25 @@ export function AnsweringCoachPage({
 
   async function runCoach() {
     if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const ac = new AbortController();
-    abortRef.current = ac;
 
-    setLoading(true);
     setError(null);
     setLessonOutput('');
     setReviewOutput(null);
     setLessonSources([]);
     setLessonMeta({});
+
+    if (isLikelyStaticHost()) {
+      const cmdLabel = detectedCmd?.word || commandWordOverride || 'Explain';
+      setLessonOutput(
+        `### Built-In Answering Coach Guide — ${cmdLabel}\n\n*(${STATIC_HOST_405_MESSAGE})*\n\n**Quick Strategy for ${subjectName} (${classLevel}):**\n1. **Read the command word (${cmdLabel}):** Match the depth and structure of your answer to the marks allocated (${parsedMarks ?? 'check paper'}).\n2. **Identify the scenario clue:** Quote or link directly to facts, units, or values given in the question.\n3. **State point + reasoning:** Write each distinct point clearly, explain *why/how* it applies, and give a real Ugandan example when appropriate.\n4. **Check completeness:** Ensure units, labels, dates, or conclusions match what the question asked.`
+      );
+      return;
+    }
+
+    inFlightRef.current = true;
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setLoading(true);
 
     try {
       const snippets = matchCurriculumSnippets(curriculumDocs, {

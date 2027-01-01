@@ -19,7 +19,7 @@ import {
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton } from '../components/VoiceControls';
 import { BoardVisualDiagram } from '../components/BoardVisualDiagram';
-import { StepIllustration } from '../components/StepIllustration';
+import { StepIllustration, inferStepVisualHint } from '../components/StepIllustration';
 import { ApiError, callTutorApi } from '../lib/api';
 import {
   callAoiCoachApi,
@@ -192,7 +192,7 @@ export function TeachingBoardPage({
     const currentStep = tbLesson.steps[tbStep];
     setQaMessages((prev) => [...prev, { role: 'student', text: question }]);
 
-    if (!online || tbLessonSource === 'built_in') {
+    if (!online || isLikelyStaticHost() || tbLessonSource === 'built_in') {
       const localReply = answerBoardQuestionLocally({
         question,
         lesson: tbLesson,
@@ -684,12 +684,16 @@ Student's question: ${question}`;
                         inverted={boardSurface === 'chalkboard'}
                       />
                     </div>
-                    {activeStep.visualHint && (
-                      <StepIllustration
-                        hint={activeStep.visualHint}
-                        inverted={boardSurface === 'chalkboard'}
-                      />
-                    )}
+                    <StepIllustration
+                      hint={inferStepVisualHint(
+                        `${tbSubject} ${tbTopic} ${tbLesson.title}`,
+                        activeStep.heading,
+                        activeStep.visualHint
+                      )}
+                      inverted={boardSurface === 'chalkboard'}
+                      stepHeading={activeStep.heading}
+                      keyRule={activeStep.formulaOrKeyRule}
+                    />
                     {activeStep.formulaOrKeyRule && (
                       <div
                         className={`rounded-lg px-4 py-2.5 text-xs font-mono border ${

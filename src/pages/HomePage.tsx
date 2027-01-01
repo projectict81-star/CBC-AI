@@ -30,12 +30,17 @@ export type PageKey =
   | 'profile'
   | 'admin';
 
-const IMAGE_BASE = `${import.meta.env.BASE_URL}src/assets/images/`;
-const HERO_IMG = `${IMAGE_BASE}hero_uganda_classroom_1798607062758.jpg`;
-const MATH_IMG = `${IMAGE_BASE}math_tutor_geometry_1798607062546.jpg`;
-const GARDEN_IMG = `${IMAGE_BASE}cbc_agriculture_garden_1798607063065.jpg`;
-const TEACHER_IMG = `${IMAGE_BASE}teacher_lesson_studio_1798607062322.jpg`;
-const LAB_IMG = `${IMAGE_BASE}science_lab_uganda_1798607062219.jpg`;
+import heroImg from '../assets/images/hero_uganda_classroom_1798607062758.jpg';
+import mathImg from '../assets/images/math_tutor_geometry_1798607062546.jpg';
+import gardenImg from '../assets/images/cbc_agriculture_garden_1798607063065.jpg';
+import teacherImg from '../assets/images/teacher_lesson_studio_1798607062322.jpg';
+import labImg from '../assets/images/science_lab_uganda_1798607062219.jpg';
+
+const HERO_IMG = heroImg;
+const MATH_IMG = mathImg;
+const GARDEN_IMG = gardenImg;
+const TEACHER_IMG = teacherImg;
+const LAB_IMG = labImg;
 
 export function HomePage({ onNavigate }: { onNavigate: (page: PageKey, seedTopic?: { classLevel: string; subject: string; topic: string; mode?: string }) => void }) {
   const { user, profile, curriculumDocs, signInWithGoogle } = useAuth();

@@ -33,6 +33,7 @@ import {
   type ImageUploadPayload,
   type SourceCitation,
 } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   addSessionMessage,
   createTutorSession,
@@ -347,6 +348,28 @@ export function TutorPage({
     setError(null);
     setErrorRetryable(false);
     setLastFailedSend(null);
+
+    if (isLikelyStaticHost()) {
+      const userMsg: ChatMessage = {
+        id: `tmp_u_${Date.now()}`,
+        role: 'user',
+        content: messageToSend,
+        hasImage: activePhotos.length > 0,
+        imagePreviews: activePhotos.length > 0 ? activePhotos.map((p) => p.previewUrl) : undefined,
+      };
+      const staticReply: ChatMessage = {
+        id: `tmp_a_${Date.now() + 1}`,
+        role: 'assistant',
+        content: `**Static Preview Notice:** ${STATIC_HOST_405_MESSAGE}\n\nYou can still use the **Teaching Board** (with step-by-step diagrams & built-in Q&A) and the **Exam Simulator** (built-in timed CBC practice papers with local rubric feedback) right now without a backend server.`,
+        curriculumAligned: true,
+      };
+      setMessages((prev) => [...prev, userMsg, staticReply]);
+      setInput('');
+      setAttachedPhotos([]);
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
+
     setLoading(true);
     inFlightRef.current = true;
 

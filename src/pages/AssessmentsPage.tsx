@@ -3,6 +3,7 @@ import { AppSelect } from '../components/CustomSelect';
 import { Loader2, Trash2, PenTool } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import { callEvaluateApi, type EvaluationResponse } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import {
   deleteAssessmentSet,
   listAssessments,
@@ -89,9 +90,13 @@ export function AssessmentsPage({
   async function handleEvaluate(e: React.FormEvent) {
     e.preventDefault();
     if (!studentAnswer.trim()) return;
-    setLoading(true);
     setError(null);
     setSavedPerfMsg(null);
+    if (isLikelyStaticHost()) {
+      setSavedPerfMsg(STATIC_HOST_405_MESSAGE);
+      return;
+    }
+    setLoading(true);
     try {
       const res = await callEvaluateApi({
         classLevel,

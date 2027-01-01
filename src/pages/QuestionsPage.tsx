@@ -11,6 +11,7 @@ import {
 import { isMathOrLanguageSubject } from '../shared/answeringData';
 import { useAuth } from '../lib/authContext';
 import { callQuestionsApi, type GeneratedQuestion, type GeneratedQuestionSet } from '../lib/api';
+import { STATIC_HOST_405_MESSAGE, isLikelyStaticHost } from '../shared/apiBase';
 import { matchCurriculumSnippets, saveAssessmentSet } from '../lib/db';
 import { MathMarkdown } from '../components/MathMarkdown';
 
@@ -61,10 +62,14 @@ export function QuestionsPage({
 
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setSavedNotice(null);
     setRevealed({});
+    if (isLikelyStaticHost()) {
+      setSavedNotice(STATIC_HOST_405_MESSAGE);
+      return;
+    }
+    setLoading(true);
     try {
       const snippets = matchCurriculumSnippets(curriculumDocs, {
         classLevel,
