@@ -17,12 +17,21 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
+import { ApiError } from '../lib/api';
 import {
   callExamSimGenerateApi,
   callExamSimGradeApi,
   type GeneratedExamPaper,
   type GradedExamResult,
 } from '../lib/unebApi';
+import {
+  isLikelyStaticHost,
+  isStaticHost405,
+} from '../shared/apiBase';
+import {
+  buildOfflinePracticePaper,
+  gradePaperLocally,
+} from '../shared/offlineExamBank';
 import {
   recordLearningInteraction,
   saveExamAttempt,
@@ -158,6 +167,7 @@ export function ExamSimulatorPage({
   const [grading, setGrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isLocalPaper, setIsLocalPaper] = useState(false);
   const [savedDraftExists, setSavedDraftExists] = useState<boolean>(() =>
     isValidCompleteDraft(readOffline<unknown>('exam_draft', null))
   );
@@ -257,16 +267,45 @@ export function ExamSimulatorPage({
     setPhase('active');
   }
 
+  function openOfflinePaper(infoMessage: string) {
+    const edLevel = ['S5', 'S6'].includes(classLevel) ? 'Upper Secondary' : 'Lower Secondary';
+    const offlinePaper = buildOfflinePracticePaper({
+      classLevel,
+      educationLevel: edLevel,
+      subject,
+      topic: examType === 'Full Paper' ? 'Core Syllabus' : topic.trim() || 'Core Topics',
+      durationMinutes,
+      itemCount,
+    });
+    setPaper(offlinePaper);
+    setIsLocalPaper(true);
+    setAnswers({});
+    setActiveItemIdx(0);
+    setShowAllItems(false);
+    setRemainingSec(durationMinutes * 60);
+    autoSubmittedRef.current = false;
+    setTimedOut(false);
+    setError(null);
+    setNotice(infoMessage);
+    setPhase('instructions');
+  }
+
   async function generatePaper() {
     if (generating) return;
-    if (!online) {
-      setError('You are offline. Resume a saved exam draft or reconnect to generate a new examination paper.');
-      return;
-    }
-    setGenerating(true);
     setError(null);
     setNotice(null);
     setResult(null);
+
+    if (!online || isLikelyStaticHost()) {
+      openOfflinePaper(
+        !online
+          ? 'You are offline, so a built-in CBC practice exam was opened right in your browser.'
+          : 'Built-in CBC practice exam mode is active on GitHub Pages (static hosting cannot run live AI servers). Take the timed exam and check your answers below!'
+      );
+      return;
+    }
+
+    setGenerating(true);
     try {
       const edLevel = ['S5', 'S6'].includes(classLevel) ? 'Upper Secondary' : 'Lower Secondary';
       const previousScenarios = readRecentScenarios(subject);
@@ -284,6 +323,7 @@ export function ExamSimulatorPage({
         researchedResources: matchedResources,
       });
       setPaper(res.paper);
+      setIsLocalPaper(false);
       saveRecentScenarios(
         subject,
         res.paper.items.map((it) => it.scenarioTitle)
@@ -296,7 +336,13 @@ export function ExamSimulatorPage({
       setTimedOut(false);
       setPhase('instructions');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not generate examination paper.');
+      if (err instanceof ApiError && (isStaticHost405(err.status) || err.status === 0)) {
+        openOfflinePaper(
+          'Built-in CBC practice exam opened because the live AI server is unavailable here. Take the timed exam and get instant rubric feedback!'
+        );
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not generate examination paper.');
+      }
     } finally {
       setGenerating(false);
     }
@@ -340,13 +386,28 @@ export function ExamSimulatorPage({
         })),
       }));
 
-      const res = await callExamSimGradeApi({
-        title: paper.title,
-        classLevel,
-        subject,
-        topic: examType === 'Full Paper' ? 'Mixed Syllabus' : topic,
-        items: payloadItems,
-      });
+      let gradedResult: GradedExamResult;
+      if (isLocalPaper || !online || isLikelyStaticHost() || paper.paperId.startsWith('offline_paper_')) {
+        gradedResult = gradePaperLocally(paper, answers);
+      } else {
+        try {
+          const res = await callExamSimGradeApi({
+            title: paper.title,
+            classLevel,
+            subject,
+            topic: examType === 'Full Paper' ? 'Mixed Syllabus' : topic,
+            items: payloadItems,
+          });
+          gradedResult = res.result;
+        } catch (gradeErr) {
+          if (gradeErr instanceof ApiError && (isStaticHost405(gradeErr.status) || gradeErr.status === 0)) {
+            gradedResult = gradePaperLocally(paper, answers);
+          } else {
+            throw gradeErr;
+          }
+        }
+      }
+      const res = { result: gradedResult };
       setResult(res.result);
       setPhase('results');
       removeOffline('exam_draft');

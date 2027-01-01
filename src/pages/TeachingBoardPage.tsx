@@ -36,7 +36,11 @@ import {
   buildFallbackBoardLesson,
   suggestGoalForLesson,
 } from '../shared/teachingBoardTypes';
-import { STATIC_HOST_405_MESSAGE, isStaticHost405 } from '../shared/apiBase';
+import {
+  STATIC_HOST_405_MESSAGE,
+  isLikelyStaticHost,
+  isStaticHost405,
+} from '../shared/apiBase';
 import { useOnlineStatus } from '../lib/offlineStore';
 
 type BoardTab = 'board' | 'projects' | 'aoi';
@@ -246,9 +250,11 @@ Student's question: ${question}`;
     setError(null);
     setBoardNotice(null);
 
-    if (!online) {
+    if (!online || isLikelyStaticHost()) {
       openFallbackLesson(
-        'You are offline right now, so a built-in interactive lesson guide was opened on the board.'
+        !online
+          ? 'You are offline right now, so a built-in interactive lesson guide was opened on the board.'
+          : 'Built-in interactive lesson mode is active on GitHub Pages (static hosting cannot run live AI servers). Explore the diagrams and ask questions below!'
       );
       return;
     }
@@ -280,10 +286,63 @@ Student's question: ${question}`;
     }
   }
 
+  function buildOfflineProjectGuide(): string {
+    return `### Built-In ${pjClass} ${pjSubject} Project Guide — ${pjStage}
+*(Static/offline helper — never fabricates survey numbers or field findings.)*
+
+**Project Title:** ${pjTitle}  
+**Context:** ${pjContext || 'Ugandan school / community setting'}
+
+1. **Problem Statement:** Describe clearly what real problem exists in your school/community, who is affected, and why solving it matters.
+2. **Objectives (SMART):** Write 2–3 measurable objectives starting with *To identify…*, *To design/demonstrate…*, *To evaluate…*.
+3. **Action Plan:** List step-by-step activities, responsible group members, low-cost local materials, and target dates.
+4. **Honest Evidence Collection:** Record only real observations, photos, measurements, or interviews you personally gather (date, sample size, tool used).
+5. **Presentation & Rubric Check:** Summarise findings accurately in tables/charts, state realistic challenges encountered, and recommend sustainable improvements.${
+      pjDraft.trim()
+        ? `\n\n**Quick Check on Your Draft:** You provided ${pjDraft.trim().split(/\s+/).length} words. Check that every claim links to real evidence and each objective is answered in your conclusion.`
+        : ''
+    }`;
+  }
+
+  function buildOfflineAoiOutput(action: 'generate' | 'evaluate'): string {
+    const subList = aoiSubjects.trim() || 'Geography, Biology, Entrepreneurship';
+    if (action === 'generate') {
+      return `### Built-In ${aoiClass} Activity of Integration (AoI) Scenario
+**Integrated Subjects:** ${subList}  
+**Theme:** ${aoiTheme}
+
+**Scenario:** A local town council in Uganda reports declining crop yields, flooding after heavy rains, and rising youth unemployment around a nearby wetland area. Residents want both safe incomes and healthy water supply.
+
+**Your Role & Task:** As a student committee representative:
+1. Identify the main scientific, geographical, and economic challenges shown above.
+2. Propose an integrated, low-cost community plan showing ideas from **each** listed subject.
+3. Justify why your plan protects both livelihoods and the environment.
+
+*(Built-in practice scenario — connect to the live server for custom AI-generated AoI tasks.)*`;
+    }
+    const words = aoiResponse.trim().split(/\s+/).filter(Boolean).length;
+    return `### Built-In AoI Self-Check (Estimated Guidance — NOT an official score)
+- **Length & Effort:** ${words} words submitted.
+- **Understanding:** Confirm you used accurate terms from *all* subjects (${subList}).
+- **Creativity & Reasoning:** Check that you explained *why* each solution works instead of just listing points.
+- **Problem-Solving & Feasibility:** Ensure costs, materials, and steps fit a real Ugandan community.
+- **Values & Citizenship:** Mention fairness, sustainability, safety, and teamwork.`;
+  }
+
   async function runProjectHelper() {
-    if (!online || pjBusy) return;
-    setPjBusy(true);
+    if (pjBusy) return;
     setError(null);
+    setBoardNotice(null);
+    if (!online || isLikelyStaticHost()) {
+      setPjOutput(buildOfflineProjectGuide());
+      setBoardNotice(
+        !online
+          ? 'Offline mode: showing built-in project planning guide.'
+          : 'Built-in project guide opened on GitHub Pages.'
+      );
+      return;
+    }
+    setPjBusy(true);
     try {
       const res = await callProjectAssistantApi({
         classLevel: pjClass,
@@ -295,16 +354,33 @@ Student's question: ${question}`;
       });
       setPjOutput(res.text);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not generate project guidance.');
+      if (err instanceof ApiError && (isStaticHost405(err.status) || err.status === 0)) {
+        setPjOutput(buildOfflineProjectGuide());
+        setBoardNotice('Built-in project guide opened because the live AI server is unavailable.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not generate project guidance.');
+      }
     } finally {
       setPjBusy(false);
     }
   }
 
   async function runAoi(action: 'generate' | 'evaluate') {
-    if (!online || aoiBusy) return;
-    setAoiBusy(true);
+    if (aoiBusy) return;
     setError(null);
+    setBoardNotice(null);
+    if (!online || isLikelyStaticHost()) {
+      const out = buildOfflineAoiOutput(action);
+      if (action === 'generate') setAoiScenario(out);
+      else setAoiFeedback(out);
+      setBoardNotice(
+        !online
+          ? 'Offline mode: showing built-in AoI practice guide.'
+          : 'Built-in AoI practice guide opened on GitHub Pages.'
+      );
+      return;
+    }
+    setAoiBusy(true);
     try {
       const subjects = aoiSubjects.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4);
       const res = await callAoiCoachApi({
@@ -318,7 +394,14 @@ Student's question: ${question}`;
       if (action === 'generate') setAoiScenario(res.text);
       else setAoiFeedback(res.text);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not run AoI Coach.');
+      if (err instanceof ApiError && (isStaticHost405(err.status) || err.status === 0)) {
+        const out = buildOfflineAoiOutput(action);
+        if (action === 'generate') setAoiScenario(out);
+        else setAoiFeedback(out);
+        setBoardNotice('Built-in AoI guide opened because the live AI server is unavailable.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not run AoI Coach.');
+      }
     } finally {
       setAoiBusy(false);
     }

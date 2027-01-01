@@ -18,8 +18,13 @@ export function resolveApiUrl(path: string): string {
   return `${base}${normalizedPath}`;
 }
 
+export function isLikelyStaticHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname.endsWith('.github.io') && !getApiBaseUrl();
+}
+
 export const STATIC_HOST_405_MESSAGE =
-  'This live AI feature needs the full Uganda CBC AI backend server, which cannot run on static GitHub Pages (HTTP 405). Open the full app server for custom live AI responses, or use the built-in interactive lesson guides below.';
+  'GitHub Pages is a static host and cannot run live AI server requests. Use the full hosted server for custom AI generation, or continue with built-in practice mode directly in your browser.';
 
 export function isStaticHost405(status: number): boolean {
   return status === 405;
