@@ -24,17 +24,41 @@ import {
   type TutorSessionRecord,
 } from '../lib/db';
 
+import { Award, Share2, Trophy } from 'lucide-react';
+import {
+  createActivityPost,
+  ensureCommunityProfile,
+  listCommunityProfiles,
+  listUserXpTransactions,
+  timestampToMs,
+  type CommunityProfileRecord,
+  type XpTransactionRecord,
+} from '../lib/communityDb';
+import {
+  computeLevelFromXP,
+  DEFAULT_ACHIEVEMENTS,
+  formatRelativeTime,
+} from '../shared/communityTypes';
+
 export function ProgressPage({
   onStartLearning,
+  onOpenCommunity,
 }: {
   onStartLearning: () => void;
+  onOpenCommunity?: () => void;
 }) {
-  const { user, signInWithGoogle } = useAuth();
+  const { user, profile, isAdmin, signInWithGoogle } = useAuth();
   const [records, setRecords] = useState<PerformanceRecord[]>([]);
   const [sessions, setSessions] = useState<TutorSessionRecord[]>([]);
   const [attempts, setAttempts] = useState<ExamAttemptRecord[]>([]);
   const [mistakes, setMistakes] = useState<MistakeEntryRecord[]>([]);
   const [plans, setPlans] = useState<StudyPlanRecord[]>([]);
+  const [communityProfile, setCommunityProfile] = useState<CommunityProfileRecord | null>(null);
+  const [xpTxs, setXpTxs] = useState<XpTransactionRecord[]>([]);
+  const [rank, setRank] = useState<number | null>(null);
+  const [xpFilter, setXpFilter] = useState<'7d' | '30d' | 'all'>('30d');
+  const [xpView, setXpView] = useState<'weekly' | 'monthly'>('weekly');
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -46,16 +70,31 @@ export function ProgressPage({
         setAttempts([]);
         setMistakes([]);
         setPlans([]);
+        setCommunityProfile(null);
+        setXpTxs([]);
+        setRank(null);
         return;
       }
       setLoading(true);
       try {
-        const [perf, sess, ex, mis, pl] = await Promise.all([
+        const [perf, sess, ex, mis, pl, cp, txs, allProfiles] = await Promise.all([
           listPerformanceRecords(user.uid).catch(() => []),
           listTutorSessions(user.uid).catch(() => []),
           listExamAttempts(user.uid).catch(() => []),
           listMistakes(user.uid).catch(() => []),
           listStudyPlans(user.uid).catch(() => []),
+          user.emailVerified
+            ? ensureCommunityProfile({
+                uid: user.uid,
+                displayName: profile?.displayName || user.displayName || 'CBC Learner',
+                photoURL: user.photoURL || undefined,
+                role: isAdmin ? 'admin' : profile?.role === 'teacher' ? 'teacher' : 'student',
+                classLevel: profile?.classLevel || 'S1',
+                isAdmin,
+              }).catch(() => null)
+            : Promise.resolve(null),
+          listUserXpTransactions(user.uid, 100).catch(() => []),
+          listCommunityProfiles(150).catch(() => []),
         ]);
         if (active) {
           setRecords(perf);
@@ -63,6 +102,17 @@ export function ProgressPage({
           setAttempts(ex);
           setMistakes(mis);
           setPlans(pl);
+          setCommunityProfile(cp);
+          setXpTxs(txs);
+          if (cp && cp.showOnLeaderboard !== false) {
+            const ordered = allProfiles
+              .filter((p) => !p.isSuspended && p.showOnLeaderboard !== false)
+              .sort((a, b) => (b.totalXP || 0) - (a.totalXP || 0));
+            const idx = ordered.findIndex((p) => p.uid === user.uid);
+            setRank(idx >= 0 ? idx + 1 : null);
+          } else {
+            setRank(null);
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -72,7 +122,7 @@ export function ProgressPage({
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, profile?.displayName, profile?.role, profile?.classLevel, isAdmin]);
 
   if (!user) {
     return (
@@ -135,16 +185,254 @@ export function ProgressPage({
     ? activePlan.sessions.filter((s) => s.completed).length
     : 0;
 
+  const levelInfo = computeLevelFromXP(communityProfile?.totalXP || 0);
+  const nowMs = Date.now();
+  const filteredXpTxs = xpTxs.filter((tx) => {
+    if (xpFilter === 'all') return true;
+    const days = xpFilter === '7d' ? 7 : 30;
+    return nowMs - timestampToMs(tx.createdAt) <= days * 86400000;
+  });
+
+  const xpSeriesMap = new Map<string, number>();
+  for (const tx of xpTxs) {
+    const key = xpView === 'weekly' ? tx.dayKey : tx.periodMonth;
+    xpSeriesMap.set(key, (xpSeriesMap.get(key) || 0) + tx.points);
+  }
+  const xpChartData = Array.from(xpSeriesMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-10)
+    .map(([label, xp]) => ({
+      label: xpView === 'weekly' ? label.slice(5) : label,
+      xp,
+    }));
+
+  async function handleShareMilestone() {
+    if (!user || !communityProfile) return;
+    try {
+      await createActivityPost({
+        author: {
+          uid: user.uid,
+          username: communityProfile.username,
+          role: isAdmin ? 'admin' : communityProfile.role,
+          photoURL: communityProfile.photoURL,
+        },
+        postType: 'level_up',
+        title: `Reached ${levelInfo.level} with ${communityProfile.totalXP} XP`,
+        body: `I have earned ${communityProfile.totalXP} XP and unlocked ${communityProfile.badges.length} badge${communityProfile.badges.length === 1 ? '' : 's'} while studying on Uganda CBC AI.`,
+      });
+      setShareNotice('Milestone shared to the Community Activity Feed!');
+    } catch {
+      setShareNotice('Could not share milestone right now.');
+    }
+  }
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-[#0b1d36] dark:text-white">
-          Academic Performance Analytics
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Real learning data across your tutor sessions, UNEB Exam Simulator attempts, Mistake Notebook, and revision timetable.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#0b1d36] dark:text-white">
+            My Progress &amp; Learning Analytics
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Your private dashboard combining academic analytics with community XP, levels, and badges. Nothing is shared publicly unless you choose.
+          </p>
+        </div>
+        {onOpenCommunity && (
+          <button
+            type="button"
+            onClick={onOpenCommunity}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold hover:bg-[#0a5236] self-start whitespace-nowrap shrink-0"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span>Open Community &amp; Leaderboard</span>
+          </button>
+        )}
       </div>
+
+      {/* Gamification & XP Summary */}
+      {communityProfile && (
+        <section className="rounded-xl bg-[#0b1d36] text-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
+                {levelInfo.level} · {levelInfo.tagline}
+              </p>
+              <h2 className="text-2xl font-bold tabular-nums">
+                {communityProfile.totalXP} XP{' '}
+                {rank && (
+                  <span className="text-sm font-normal text-slate-300 ml-2">
+                    Rank #{rank}
+                  </span>
+                )}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleShareMilestone()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share Milestone</span>
+            </button>
+          </div>
+          <div>
+            <div className="h-2 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className="h-full bg-emerald-400 rounded-full transition-all"
+                style={{ width: `${levelInfo.progressPct}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1.5">
+              {levelInfo.nextLevelName
+                ? `${levelInfo.xpToNext} XP to reach ${levelInfo.nextLevelName}`
+                : 'Maximum level achieved — CBC Champion!'}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/10 text-xs">
+            <div>
+              <p className="text-slate-300">Completed Activities</p>
+              <p className="text-base font-bold tabular-nums">{communityProfile.activitiesCompleted}</p>
+            </div>
+            <div>
+              <p className="text-slate-300">AI Tools Used</p>
+              <p className="text-base font-bold tabular-nums">
+                {sessions.length + attempts.length + communityProfile.lessonPlansCount}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-300">Badges Unlocked</p>
+              <p className="text-base font-bold tabular-nums">
+                {communityProfile.badges.length} / {DEFAULT_ACHIEVEMENTS.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-300">Contributions</p>
+              <p className="text-base font-bold tabular-nums">{communityProfile.contributionCount}</p>
+            </div>
+          </div>
+          {shareNotice && <p className="text-xs text-emerald-300">{shareNotice}</p>}
+        </section>
+      )}
+
+      {/* Earned Achievements */}
+      {communityProfile && (
+        <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <h2 className="text-base font-bold text-[#0b1d36] dark:text-white flex items-center gap-2">
+            <Award className="h-4 w-4 text-amber-600" />
+            <span>Achievements &amp; Badges</span>
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {DEFAULT_ACHIEVEMENTS.map((badge) => {
+              const unlocked = communityProfile.badges.includes(badge.id);
+              return (
+                <div
+                  key={badge.id}
+                  className={`rounded-lg border p-3 ${
+                    unlocked
+                      ? 'border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30'
+                      : 'border-slate-200 dark:border-slate-800 opacity-65'
+                  }`}
+                >
+                  <p className="text-xs font-bold text-[#0b1d36] dark:text-white flex items-center justify-between">
+                    <span>{badge.title}</span>
+                    <span className="text-[10px] font-medium text-slate-500">
+                      {unlocked ? 'Unlocked' : badge.criteriaLabel}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                    {badge.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* XP Activity Chart & History with Date Filter */}
+      {xpTxs.length > 0 && (
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0b1d36] dark:text-white">
+                XP Activity Trend
+              </h2>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setXpView('weekly')}
+                  className={`px-2.5 py-1 ${xpView === 'weekly' ? 'bg-[#0b1d36] text-white' : ''}`}
+                >
+                  Daily
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setXpView('monthly')}
+                  className={`px-2.5 py-1 ${xpView === 'monthly' ? 'bg-[#0b1d36] text-white' : ''}`}
+                >
+                  Monthly
+                </button>
+              </div>
+            </div>
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={xpChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Bar dataKey="xp" fill="#0d6a45" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#0b1d36] dark:text-white">
+                Recent XP History
+              </h2>
+              <div className="flex gap-1 text-[11px]">
+                {(['7d', '30d', 'all'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setXpFilter(f)}
+                    className={`px-2 py-1 rounded ${
+                      xpFilter === f
+                        ? 'bg-[#0d6a45] text-white font-semibold'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {f === 'all' ? 'All' : f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-52 overflow-y-auto text-xs">
+              {filteredXpTxs.length === 0 ? (
+                <li className="py-4 text-slate-500">No XP activity in this date range.</li>
+              ) : (
+                filteredXpTxs.slice(0, 20).map((tx) => (
+                  <li key={tx.id} className="py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                        {tx.label}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatRelativeTime(timestampToMs(tx.createdAt))}
+                      </p>
+                    </div>
+                    <span className="font-mono font-bold text-[#0d6a45] dark:text-emerald-400 shrink-0">
+                      +{tx.points} XP
+                    </span>
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+        </section>
+      )}
 
       {/* Real Totals */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-5 border-y border-slate-200 dark:border-slate-800 py-5">

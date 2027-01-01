@@ -6,6 +6,7 @@ import { useAuth } from '../lib/authContext';
 export type PageKey =
   | 'home'
   | 'student-ai'
+  | 'voice-tutor'
   | 'uneb-master'
   | 'question-bank'
   | 'exam-simulator'
@@ -18,6 +19,7 @@ export type PageKey =
   | 'practice-questions'
   | 'assessments'
   | 'my-progress'
+  | 'community'
   | 'resources'
   | 'guides'
   | 'about'

@@ -3,6 +3,7 @@ import { AppSelect } from '../components/CustomSelect';
 import { EducationUpdatesAdminPanel } from '../components/EducationUpdatesAdminPanel';
 import { ExamItemIndexPanel } from '../components/ExamItemIndexPanel';
 import { EducationalResourceResearchPanel } from '../components/EducationalResourceResearchPanel';
+import { CommunityAdminTab } from '../components/community/CommunityAdminTab';
 import { Trash2, Plus } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import {
@@ -27,7 +28,7 @@ import {
 
 export function AdminPage() {
   const { user, isAdmin, curriculumDocs, examItemMappings, researchedResources, refreshCurriculumDocs } = useAuth();
-  const [tab, setTab] = useState<'curriculum' | 'exam-items' | 'research' | 'updates' | 'reports' | 'schools' | 'users'>('curriculum');
+  const [tab, setTab] = useState<'curriculum' | 'exam-items' | 'research' | 'updates' | 'reports' | 'schools' | 'users' | 'community'>('curriculum');
   const [reports, setReports] = useState<QualityReportRecord[]>([]);
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
   const [users, setUsers] = useState<UserProfileRecord[]>([]);
@@ -185,6 +186,7 @@ export function AdminPage() {
             { id: 'reports', label: `Reports (${reports.length})` },
             { id: 'schools', label: `Schools (${schools.length})` },
             { id: 'users', label: `Users (${users.length})` },
+            { id: 'community', label: 'Community' },
           ].map((t) => (
             <button
               key={t.id}
@@ -519,6 +521,8 @@ export function AdminPage() {
           <EducationalResourceResearchPanel />
         </div>
       )}
+
+      {tab === 'community' && <CommunityAdminTab />}
     </div>
   );
 }

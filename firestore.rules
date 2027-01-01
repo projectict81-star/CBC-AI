@@ -974,5 +974,600 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['sourceUrl', 'normalizedUrl', 'sourceType', 'videoId', 'title', 'channelOrAuthor', 'subject', 'educationLevel', 'classLevel', 'topic', 'transcriptAvailable', 'transcriptSource', 'limitationNote', 'summary', 'definitions', 'keyExplanations', 'workedExamples', 'teachingApproach', 'lessonSequence', 'curriculumComparison', 'examTechniques', 'structuredNotes', 'researchDate', 'status', 'visibility', 'reviewedBy', 'updatedAt']);
       allow delete: if isValidId(resourceId) && isVerified() && (isAdmin() || isOwner(existing().ownerId));
     }
+
+    // =====================================================================
+    // CBC AI Community, Social Interaction, Gamification & Progress System
+    // =====================================================================
+
+    function isKnownCommunityRoom(roomId) {
+      return roomId in [
+        'general-discussion',
+        'cbc-teachers',
+        'students-learning',
+        'lesson-planning',
+        'assessment-exam',
+        'math-sciences',
+        'languages-humanities',
+        'technology-ai',
+        'questions-answers'
+      ];
+    }
+
+    function isRoomWritable(roomId) {
+      return isAdmin() || (
+        (isKnownCommunityRoom(roomId) || exists(/databases/$(database)/documents/communityRooms/$(roomId)))
+        && (!exists(/databases/$(database)/documents/communityRooms/$(roomId))
+            || get(/databases/$(database)/documents/communityRooms/$(roomId)).data.isLocked == false)
+      );
+    }
+
+    function isNotSuspended() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/communityProfiles/$(request.auth.uid))
+        || get(/databases/$(database)/documents/communityProfiles/$(request.auth.uid)).data.isSuspended == false;
+    }
+
+    function isValidNotificationPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['replies', 'reactions', 'achievements', 'leaderboard', 'announcements', 'moderation'])
+        && prefs.keys().hasOnly(['replies', 'reactions', 'achievements', 'leaderboard', 'announcements', 'moderation'])
+        && prefs.replies is bool
+        && prefs.reactions is bool
+        && prefs.achievements is bool
+        && prefs.leaderboard is bool
+        && prefs.announcements is bool
+        && prefs.moderation is bool;
+    }
+
+    function isValidCommunityProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'role', 'joinDate', 'totalXP', 'weeklyXP', 'weeklyPeriodKey', 'monthlyXP', 'monthlyPeriodKey', 'level', 'badges', 'contributionCount', 'activitiesCompleted', 'lessonPlansCount', 'quizzesCompleted', 'onlineStatusEnabled', 'lastActiveAtMs', 'showOnLeaderboard', 'showActivityPublicly', 'isSuspended', 'notificationPrefs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'photoURL', 'bio', 'role', 'classLevel', 'interests', 'joinDate', 'totalXP', 'weeklyXP', 'weeklyPeriodKey', 'monthlyXP', 'monthlyPeriodKey', 'level', 'badges', 'contributionCount', 'activitiesCompleted', 'lessonPlansCount', 'quizzesCompleted', 'onlineStatusEnabled', 'lastActiveAtMs', 'showOnLeaderboard', 'showActivityPublicly', 'isSuspended', 'suspensionReason', 'notificationPrefs', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 48
+        && isValidOptionalUrl(data, 'photoURL', 300)
+        && isValidOptionalString(data, 'bio', 280)
+        && data.role in ['student', 'teacher', 'admin']
+        && isValidOptionalString(data, 'classLevel', 20)
+        && (!('interests' in data) || (data.interests is list && data.interests.size() <= 10 && (data.interests.size() == 0 || data.interests[0] is string)))
+        && data.joinDate is string && data.joinDate.size() >= 4 && data.joinDate.size() <= 20
+        && data.totalXP is int && data.totalXP >= 0 && data.totalXP <= 1000000
+        && data.weeklyXP is int && data.weeklyXP >= 0 && data.weeklyXP <= 100000
+        && data.weeklyPeriodKey is string && data.weeklyPeriodKey.size() >= 4 && data.weeklyPeriodKey.size() <= 16
+        && data.monthlyXP is int && data.monthlyXP >= 0 && data.monthlyXP <= 200000
+        && data.monthlyPeriodKey is string && data.monthlyPeriodKey.size() >= 4 && data.monthlyPeriodKey.size() <= 16
+        && data.level in ['Beginner', 'Explorer', 'Active Learner', 'Contributor', 'Scholar', 'Expert', 'CBC Champion']
+        && data.badges is list && data.badges.size() <= 20 && (data.badges.size() == 0 || data.badges[0] is string)
+        && data.contributionCount is int && data.contributionCount >= 0 && data.contributionCount <= 100000
+        && data.activitiesCompleted is int && data.activitiesCompleted >= 0 && data.activitiesCompleted <= 100000
+        && data.lessonPlansCount is int && data.lessonPlansCount >= 0 && data.lessonPlansCount <= 100000
+        && data.quizzesCompleted is int && data.quizzesCompleted >= 0 && data.quizzesCompleted <= 100000
+        && data.onlineStatusEnabled is bool
+        && data.lastActiveAtMs is number && data.lastActiveAtMs >= 0
+        && data.showOnLeaderboard is bool
+        && data.showActivityPublicly is bool
+        && data.isSuspended is bool
+        && isValidOptionalString(data, 'suspensionReason', 300)
+        && isValidNotificationPrefs(data.notificationPrefs)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityRoom(data) {
+      return data.keys().hasAll(['name', 'description', 'category', 'sortOrder', 'isLocked', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'category', 'sortOrder', 'isLocked', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isLocked is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityMessage(data) {
+      return data.keys().hasAll(['roomId', 'senderId', 'senderName', 'senderRole', 'text', 'edited', 'deleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'senderId', 'senderName', 'senderRole', 'senderPhotoURL', 'text', 'replyToId', 'replyToName', 'replyToExcerpt', 'edited', 'deleted', 'createdAt', 'updatedAt'])
+        && isValidId(data.roomId) && data.roomId.size() <= 64
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 48
+        && data.senderRole in ['student', 'teacher', 'admin']
+        && isValidOptionalUrl(data, 'senderPhotoURL', 300)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
+        && isValidOptionalString(data, 'replyToId', 128)
+        && isValidOptionalString(data, 'replyToName', 48)
+        && isValidOptionalString(data, 'replyToExcerpt', 160)
+        && data.edited is bool
+        && data.deleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityTyping(data) {
+      return data.keys().hasAll(['userId', 'username', 'updatedAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'username', 'updatedAtMs', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 48
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityBlock(data) {
+      return data.keys().hasAll(['blockerId', 'blockedId', 'createdAt'])
+        && data.keys().hasOnly(['blockerId', 'blockedId', 'blockedName', 'createdAt'])
+        && isValidId(data.blockerId)
+        && isValidId(data.blockedId)
+        && isValidOptionalString(data, 'blockedName', 64)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityReport(data) {
+      return data.keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reporterId', 'targetType', 'targetId', 'roomId', 'targetUserId', 'excerpt', 'reason', 'status', 'resolutionNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.reporterId)
+        && data.targetType in ['message', 'post', 'comment', 'profile']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && isValidOptionalString(data, 'roomId', 64)
+        && isValidOptionalString(data, 'targetUserId', 128)
+        && isValidOptionalString(data, 'excerpt', 400)
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.status in ['open', 'reviewed', 'resolved', 'dismissed']
+        && isValidOptionalString(data, 'resolutionNote', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidXpTransaction(data) {
+      return data.keys().hasAll(['userId', 'txKey', 'dayKey', 'periodWeek', 'periodMonth', 'activityType', 'points', 'label', 'flagged', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'txKey', 'dayKey', 'periodWeek', 'periodMonth', 'activityType', 'points', 'label', 'flagged', 'createdAt'])
+        && isValidId(data.userId)
+        && data.txKey is string && data.txKey.size() >= 2 && data.txKey.size() <= 128
+        && data.dayKey is string && data.dayKey.size() >= 8 && data.dayKey.size() <= 16
+        && data.periodWeek is string && data.periodWeek.size() >= 4 && data.periodWeek.size() <= 16
+        && data.periodMonth is string && data.periodMonth.size() >= 4 && data.periodMonth.size() <= 16
+        && data.activityType in ['learning_activity', 'lesson_plan', 'scheme_of_work', 'assessment_questions', 'quiz_completed', 'daily_goal', 'helpful_contribution', 'helpful_recognition']
+        && data.points is int && data.points >= 1 && data.points <= 25
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 120
+        && data.flagged is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserAchievement(data) {
+      return data.keys().hasAll(['userId', 'badgeId', 'title', 'description', 'unlockedAt'])
+        && data.keys().hasOnly(['userId', 'badgeId', 'title', 'description', 'unlockedAt'])
+        && isValidId(data.userId)
+        && data.badgeId is string && data.badgeId.size() >= 2 && data.badgeId.size() <= 64
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 240
+        && data.unlockedAt is timestamp;
+    }
+
+    function isValidActivityPost(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorRole', 'postType', 'title', 'body', 'reactionsCount', 'commentsCount', 'pinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorRole', 'authorPhotoURL', 'postType', 'title', 'body', 'resourceUrl', 'reactionsCount', 'commentsCount', 'pinned', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 48
+        && data.authorRole in ['student', 'teacher', 'admin']
+        && isValidOptionalUrl(data, 'authorPhotoURL', 300)
+        && data.postType in ['achievement', 'level_up', 'discussion', 'resource', 'announcement']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1200
+        && isValidOptionalUrl(data, 'resourceUrl', 300)
+        && data.reactionsCount is int && data.reactionsCount >= 0 && data.reactionsCount <= 100000
+        && data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 100000
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityReaction(data) {
+      return data.keys().hasAll(['userId', 'emoji', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'emoji', 'createdAt'])
+        && isValidId(data.userId)
+        && data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityComment(data) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'authorRole', 'text', 'deleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['postId', 'authorId', 'authorName', 'authorRole', 'text', 'deleted', 'createdAt', 'updatedAt'])
+        && isValidId(data.postId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 48
+        && data.authorRole in ['student', 'teacher', 'admin']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
+        && data.deleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'type', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientId', 'actorId', 'actorName', 'type', 'title', 'body', 'targetPage', 'targetRef', 'read', 'createdAt'])
+        && isValidId(data.recipientId)
+        && isValidOptionalString(data, 'actorId', 128)
+        && isValidOptionalString(data, 'actorName', 48)
+        && data.type in ['reply', 'reaction', 'achievement', 'level_up', 'leaderboard', 'announcement', 'moderation']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 300
+        && isValidOptionalString(data, 'targetPage', 40)
+        && isValidOptionalString(data, 'targetRef', 128)
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityConfig(data) {
+      return data.keys().hasAll(['points', 'dailyCaps', 'totalDailyCap', 'weeklyResetLabel', 'leaderboardEnabled', 'allowPublicProfiles', 'guidelinesSummary', 'updatedAt'])
+        && data.keys().hasOnly(['points', 'dailyCaps', 'totalDailyCap', 'weeklyResetLabel', 'leaderboardEnabled', 'allowPublicProfiles', 'guidelinesSummary', 'updatedAt'])
+        && data.points is map
+        && data.dailyCaps is map
+        && data.totalDailyCap is int && data.totalDailyCap >= 10 && data.totalDailyCap <= 1000
+        && data.weeklyResetLabel is string && data.weeklyResetLabel.size() >= 2 && data.weeklyResetLabel.size() <= 60
+        && data.leaderboardEnabled is bool
+        && data.allowPublicProfiles is bool
+        && data.guidelinesSummary is string && data.guidelinesSummary.size() <= 600
+        && data.updatedAt is timestamp;
+    }
+
+    // Public safe community profiles (zero email, phone, or private grades)
+    match /communityProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId)
+        && isValidCommunityProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().totalXP == 0
+        && incoming().weeklyXP == 0
+        && incoming().monthlyXP == 0
+        && incoming().level == 'Beginner'
+        && incoming().badges.size() == 0
+        && incoming().contributionCount == 0
+        && incoming().activitiesCompleted == 0
+        && incoming().lessonPlansCount == 0
+        && incoming().quizzesCompleted == 0
+        && incoming().isSuspended == false
+        && (incoming().role in ['student', 'teacher'] || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified()
+        && isValidCommunityProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().isSuspended == existing().isSuspended
+            && incoming().role == existing().role
+            && (
+              // Action: edit profile details, interests, privacy, online status, or notification prefs
+              incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'bio', 'classLevel', 'interests', 'onlineStatusEnabled', 'lastActiveAtMs', 'showOnLeaderboard', 'showActivityPublicly', 'notificationPrefs', 'updatedAt'])
+              // Action: bounded XP / badge / counter progress increment (anti-tampering caps)
+              || (
+                existing().isSuspended == false
+                && incoming().totalXP >= existing().totalXP
+                && (incoming().totalXP - existing().totalXP) <= 25
+                && (incoming().weeklyPeriodKey != existing().weeklyPeriodKey ? incoming().weeklyXP <= 25 : (incoming().weeklyXP >= existing().weeklyXP && (incoming().weeklyXP - existing().weeklyXP) <= 25))
+                && (incoming().monthlyPeriodKey != existing().monthlyPeriodKey ? incoming().monthlyXP <= 25 : (incoming().monthlyXP >= existing().monthlyXP && (incoming().monthlyXP - existing().monthlyXP) <= 25))
+                && incoming().contributionCount >= existing().contributionCount
+                && (incoming().contributionCount - existing().contributionCount) <= 1
+                && incoming().activitiesCompleted >= existing().activitiesCompleted
+                && (incoming().activitiesCompleted - existing().activitiesCompleted) <= 1
+                && incoming().lessonPlansCount >= existing().lessonPlansCount
+                && (incoming().lessonPlansCount - existing().lessonPlansCount) <= 1
+                && incoming().quizzesCompleted >= existing().quizzesCompleted
+                && (incoming().quizzesCompleted - existing().quizzesCompleted) <= 1
+                && incoming().diff(existing()).affectedKeys().hasOnly(['totalXP', 'weeklyXP', 'weeklyPeriodKey', 'monthlyXP', 'monthlyPeriodKey', 'level', 'badges', 'contributionCount', 'activitiesCompleted', 'lessonPlansCount', 'quizzesCompleted', 'lastActiveAtMs', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isVerified() && isAdmin();
+    }
+
+    // Discussion rooms (admin managed, readable by signed-in users)
+    match /communityRooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(roomId) && isVerified() && isAdmin()
+        && isValidCommunityRoom(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerified() && isAdmin()
+        && isValidCommunityRoom(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'sortOrder', 'isLocked', 'updatedAt']);
+      allow delete: if isValidId(roomId) && isVerified() && isAdmin();
+
+      // Real-time public discussion messages
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(roomId) && isValidId(messageId) && isVerified()
+          && isValidCommunityMessage(incoming())
+          && incoming().roomId == roomId
+          && incoming().senderId == request.auth.uid
+          && incoming().edited == false
+          && incoming().deleted == false
+          && (incoming().senderRole != 'admin' || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isRoomWritable(roomId)
+          && isNotSuspended();
+        allow update: if isValidId(roomId) && isValidId(messageId) && isVerified()
+          && isValidCommunityMessage(incoming())
+          && incoming().roomId == existing().roomId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'updatedAt']))
+            || (
+              isOwner(existing().senderId)
+              && existing().deleted == false
+              && isNotSuspended()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(roomId) && isValidId(messageId) && isVerified()
+          && (isOwner(existing().senderId) || isAdmin());
+      }
+
+      // Ephemeral typing indicator
+      match /typing/{userId} {
+        allow get: if isValidId(roomId) && isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(roomId) && isValidId(userId) && isVerified() && isOwner(userId)
+          && isValidCommunityTyping(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && isNotSuspended();
+        allow update: if isValidId(roomId) && isValidId(userId) && isVerified() && isOwner(userId)
+          && isValidCommunityTyping(incoming())
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAtMs', 'updatedAt']);
+        allow delete: if isValidId(roomId) && isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Private per-user blocked senders list
+    match /communityBlocks/{blockId} {
+      allow get: if isValidId(blockId) && isSignedIn() && (existing().blockerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().blockerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(blockId) && isVerified()
+        && isValidCommunityBlock(incoming())
+        && incoming().blockerId == request.auth.uid
+        && incoming().blockedId != request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(blockId) && isVerified() && (existing().blockerId == request.auth.uid || isAdmin());
+    }
+
+    // Moderation reports (visible only to reporter and admins)
+    match /communityReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow create: if isValidId(reportId) && isVerified()
+        && isValidCommunityReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isVerified() && isAdmin()
+        && isValidCommunityReport(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isVerified() && isAdmin();
+    }
+
+    // Immutable XP ledger (owner can read own; admin reads all for suspicious audit)
+    match /xpTransactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId) && isVerified()
+        && isValidXpTransaction(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().flagged == false
+        && incoming().createdAt == request.time
+        && isNotSuspended();
+      allow update: if isValidId(txId) && isVerified() && isAdmin()
+        && isValidXpTransaction(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['flagged']);
+      allow delete: if isValidId(txId) && isVerified() && isAdmin();
+    }
+
+    // Earned achievement badges
+    match /userAchievements/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(docId) && isVerified()
+        && isValidUserAchievement(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().unlockedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(docId) && isVerified() && isAdmin();
+    }
+
+    // Community Activity Feed (explicitly shared items & admin announcements)
+    match /activityFeed/{postId} {
+      allow get: if isValidId(postId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(postId) && isVerified()
+        && isValidActivityPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().reactionsCount == 0
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().authorRole != 'admin' || isAdmin())
+        && (incoming().postType != 'announcement' || isAdmin())
+        && (incoming().pinned == false || isAdmin())
+        && isNotSuspended();
+      allow update: if isValidId(postId) && isVerified()
+        && isValidActivityPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().authorId)
+            && incoming().pinned == existing().pinned
+            && incoming().postType == existing().postType
+            && isNotSuspended()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'resourceUrl', 'updatedAt'])
+          )
+          || (
+            isNotSuspended()
+            && (incoming().reactionsCount - existing().reactionsCount) <= 1
+            && (existing().reactionsCount - incoming().reactionsCount) <= 1
+            && (incoming().commentsCount - existing().commentsCount) <= 1
+            && (existing().commentsCount - incoming().commentsCount) <= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reactionsCount', 'commentsCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(postId) && isVerified() && (isOwner(existing().authorId) || isAdmin());
+
+      match /reactions/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(postId) && isValidId(userId) && isVerified() && isOwner(userId)
+          && isValidActivityReaction(incoming())
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && isNotSuspended();
+        allow update: if isValidId(postId) && isValidId(userId) && isVerified() && isOwner(userId)
+          && isValidActivityReaction(incoming())
+          && incoming().userId == existing().userId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['emoji', 'createdAt']);
+        allow delete: if isValidId(postId) && isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin());
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(postId) && isValidId(commentId) && isVerified()
+          && isValidActivityComment(incoming())
+          && incoming().postId == postId
+          && incoming().authorId == request.auth.uid
+          && incoming().deleted == false
+          && (incoming().authorRole != 'admin' || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNotSuspended();
+        allow update: if isValidId(postId) && isValidId(commentId) && isVerified()
+          && isValidActivityComment(incoming())
+          && incoming().postId == existing().postId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isOwner(existing().authorId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'deleted', 'updatedAt']);
+        allow delete: if isValidId(postId) && isValidId(commentId) && isVerified()
+          && (isOwner(existing().authorId) || isAdmin());
+      }
+    }
+
+    // Recipient-scoped in-app notifications (strictly private to recipient & admin)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notifId) && isVerified()
+        && isValidNotification(incoming())
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (incoming().recipientId == request.auth.uid && incoming().type in ['achievement', 'level_up', 'leaderboard'])
+          || (incoming().actorId == request.auth.uid && incoming().type in ['reply', 'reaction'] && isNotSuspended())
+        );
+      allow update: if isValidId(notifId) && isVerified()
+        && isValidNotification(incoming())
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && (isOwner(existing().recipientId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isVerified() && (isOwner(existing().recipientId) || isAdmin());
+    }
+
+    // Admin-editable community XP rules, caps & leaderboard config
+    match /communityConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(configId) && isVerified() && isAdmin()
+        && isValidCommunityConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isVerified() && isAdmin()
+        && isValidCommunityConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'dailyCaps', 'totalDailyCap', 'weeklyResetLabel', 'leaderboardEnabled', 'allowPublicProfiles', 'guidelinesSummary', 'updatedAt']);
+      allow delete: if isValidId(configId) && isVerified() && isAdmin();
+    }
+
+    // Voice AI Tutor text transcript history (strictly owner-private; no audio bytes stored)
+    function isValidVoiceSession(data) {
+      return data.keys().hasAll(['userId', 'title', 'mode', 'subject', 'educationLevel', 'language', 'voiceName', 'durationSec', 'turnCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'mode', 'subject', 'educationLevel', 'language', 'voiceName', 'durationSec', 'turnCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.mode in ['student_tutor', 'teacher_assistant', 'general_learning', 'spoken_quiz']
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+        && data.educationLevel in ['P1–P4', 'P5–P7', 'S1–S4', 'S5–S6', 'Teacher']
+        && data.language in ['en', 'sw', 'lg']
+        && data.voiceName is string && data.voiceName.size() >= 2 && data.voiceName.size() <= 64
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.turnCount is int && data.turnCount >= 0 && data.turnCount <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceTurn(data) {
+      return data.keys().hasAll(['sessionId', 'userId', 'role', 'text', 'createdAt'])
+        && data.keys().hasOnly(['sessionId', 'userId', 'role', 'text', 'createdAt'])
+        && isValidId(data.sessionId)
+        && isValidId(data.userId)
+        && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 6000
+        && data.createdAt is timestamp;
+    }
+
+    match /voiceSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(sessionId) && isVerified()
+        && isValidVoiceSession(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) && isVerified()
+        && resource != null
+        && isValidVoiceSession(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner(existing().userId) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'durationSec', 'turnCount', 'updatedAt']);
+      allow delete: if isValidId(sessionId) && isVerified() && (isAdmin() || (resource != null && isOwner(existing().userId)));
+
+      match /turns/{turnId} {
+        function parentVoiceSession() {
+          return get(/databases/$(database)/documents/voiceSessions/$(sessionId)).data;
+        }
+        allow get: if isValidId(sessionId) && isValidId(turnId) && isSignedIn() && (isAdmin() || (exists(/databases/$(database)/documents/voiceSessions/$(sessionId)) && parentVoiceSession().userId == request.auth.uid));
+        allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+        allow create: if isValidId(sessionId) && isValidId(turnId) && isVerified()
+          && isValidVoiceTurn(incoming())
+          && incoming().sessionId == sessionId
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/voiceSessions/$(sessionId))
+          && parentVoiceSession().userId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(sessionId) && isValidId(turnId) && isVerified() && (isAdmin() || (resource != null && isOwner(existing().userId)));
+      }
+    }
   }
 }

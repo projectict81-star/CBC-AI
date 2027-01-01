@@ -14,6 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { awardCommunityXp } from './communityDb';
 import { generateSafeId, safeExternalUrl } from './security';
 import type {
   ConversationMode,
@@ -619,6 +620,13 @@ export async function saveLessonPlan(
     };
     if (input.sourceNote?.trim()) payload.sourceNote = clip(input.sourceNote, 500);
     await setDoc(doc(db, 'lessonPlans', id), payload);
+    const isScheme = String(input.resourceType || '').toLowerCase().includes('scheme');
+    void awardCommunityXp({
+      userId: uid,
+      activityType: isScheme ? 'scheme_of_work' : 'lesson_plan',
+      txKey: `plan_${id}`,
+      label: `Created ${input.resourceType}: ${clip(input.topic, 60)}`,
+    }).catch(() => {});
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -671,6 +679,12 @@ export async function saveAssessmentSet(
       payload.questions = input.questions.slice(0, 20);
     }
     await setDoc(doc(db, 'assessments', id), payload);
+    void awardCommunityXp({
+      userId: uid,
+      activityType: 'assessment_questions',
+      txKey: `asmt_${id}`,
+      label: `Created assessment: ${clip(input.topic, 60)}`,
+    }).catch(() => {});
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -722,6 +736,12 @@ export async function savePerformanceRecord(
     if (input.evidenceNote?.trim()) payload.evidenceNote = clip(input.evidenceNote, 1000);
     if (input.recommendation?.trim()) payload.recommendation = clip(input.recommendation, 1000);
     await setDoc(doc(db, 'performanceRecords', id), payload);
+    void awardCommunityXp({
+      userId: uid,
+      activityType: 'learning_activity',
+      txKey: `perf_${id}`,
+      label: `Completed ${input.activityType}: ${clip(input.topic, 60)}`,
+    }).catch(() => {});
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1231,6 +1251,12 @@ export async function saveExamAttempt(
       }));
     }
     await setDoc(doc(db, 'examAttempts', id), payload);
+    void awardCommunityXp({
+      userId: uid,
+      activityType: 'quiz_completed',
+      txKey: `exam_${id}`,
+      label: `Completed exam: ${clip(input.subject, 60)}`,
+    }).catch(() => {});
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);

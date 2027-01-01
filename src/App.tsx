@@ -23,11 +23,16 @@ import {
   Presentation,
   WifiOff,
   FileText,
+  Users,
+  AudioLines,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
 import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
+import { NotificationBell } from './components/NotificationBell';
+import { CommunityHubPage } from './pages/CommunityHubPage';
+import { VoiceTutorPage } from './pages/VoiceTutorPage';
 import { saveFlashcard, saveMistakeEntry } from './lib/db';
 import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
 import type { PageKey } from './pages/HomePage';
@@ -124,6 +129,7 @@ const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
   { key: 'study-hub', label: 'Study Hub & Coach', icon: CalendarClock },
   { key: 'teaching-board', label: 'Board, Projects & AoI', icon: Presentation },
   { key: 'student-ai', label: 'Student AI', icon: GraduationCap },
+  { key: 'voice-tutor', label: 'Voice AI Tutor', icon: AudioLines },
   { key: 'math-tutor', label: 'Mathematics Tutor', icon: Calculator },
   { key: 'answering-coach', label: 'Answering Coach', icon: PenTool },
   { key: 'teacher-ai', label: 'Teacher AI', icon: ClipboardList },
@@ -131,6 +137,7 @@ const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
   { key: 'practice-questions', label: 'Practice Questions', icon: Layers },
   { key: 'assessments', label: 'Assessments', icon: CheckSquare },
   { key: 'my-progress', label: 'My Progress', icon: BarChart3 },
+  { key: 'community', label: 'Community', icon: Users },
   { key: 'resources', label: 'Resources', icon: BookOpen },
   { key: 'guides', label: 'Study Guides', icon: FileText },
   { key: 'profile', label: 'Profile and Settings', icon: Settings },
@@ -272,7 +279,7 @@ function AppShell() {
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Left Navigation Rail */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0b1d36] text-slate-100 border-r border-white/10">
-        <div className="px-5 h-16 flex items-center border-b border-white/10">
+        <div className="px-5 h-16 flex items-center justify-between gap-2 border-b border-white/10">
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -280,6 +287,7 @@ function AppShell() {
           >
             Uganda CBC AI
           </button>
+          <NotificationBell onNavigate={navigate} variant="dark" />
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -425,14 +433,17 @@ function AppShell() {
           >
             Uganda CBC AI
           </button>
-          <button
-            type="button"
-            onClick={() => setDarkMode((v) => !v)}
-            aria-label="Toggle theme"
-            className="p-2 -mr-2 text-slate-200 hover:text-white"
-          >
-            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-1 -mr-2">
+            <NotificationBell onNavigate={navigate} variant="dark" />
+            <button
+              type="button"
+              onClick={() => setDarkMode((v) => !v)}
+              aria-label="Toggle theme"
+              className="p-2 text-slate-200 hover:text-white"
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 min-w-0">
@@ -525,6 +536,7 @@ function AppShell() {
                 }}
               />
             )}
+            {page === 'voice-tutor' && <VoiceTutorPage />}
             {page === 'math-tutor' && (
               <TutorPage
                 tutorKind="math"
@@ -570,7 +582,13 @@ function AppShell() {
               />
             )}
             {page === 'my-progress' && (
-              <ProgressPage onStartLearning={() => navigate('student-ai')} />
+              <ProgressPage
+                onStartLearning={() => navigate('student-ai')}
+                onOpenCommunity={() => navigate('community')}
+              />
+            )}
+            {page === 'community' && (
+              <CommunityHubPage onOpenMyProgress={() => navigate('my-progress')} />
             )}
             {page === 'resources' && (
               <ResourcesPage

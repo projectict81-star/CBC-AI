@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import http from 'http';
 import { GoogleGenAI } from '@google/genai';
 import path from 'path';
 import fs from 'fs';
@@ -22,6 +23,7 @@ import { registerUnebRoutes } from './server/unebRoutes.ts';
 import { registerCurriculumUpdateRoutes } from './server/curriculumMonitor.ts';
 import { registerExamItemRoutes } from './server/examItemRoutes.ts';
 import { registerResearchRoutes } from './server/researchRoutes.ts';
+import { attachVoiceLiveWebSocket, registerVoiceLiveRoutes } from './server/voiceLiveRoutes.ts';
 import { buildEducationUpdatesPromptBlock } from './src/shared/curriculumUpdates.ts';
 import { buildTopicItemIntelligenceBlock, detectTopicItemQueryIntent } from './src/shared/examItemIndex.ts';
 import {
@@ -1629,6 +1631,12 @@ registerResearchRoutes(app, {
   sendClassifiedError,
 });
 
+registerVoiceLiveRoutes(app, {
+  requireSameOrigin: requireSameOriginIfPresent,
+  requireAuth: requireFirebaseAuth,
+  aiRateLimitMiddleware,
+});
+
 // Explicit JSON 404 for unknown API routes
 app.all('/api/*', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API route not found.', retryable: false });
@@ -1670,7 +1678,17 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  const shutdownVoiceWs = attachVoiceLiveWebSocket(httpServer);
+
+  const handleShutdown = () => {
+    shutdownVoiceWs();
+    httpServer.close(() => process.exit(0));
+  };
+  process.once('SIGTERM', handleShutdown);
+  process.once('SIGINT', handleShutdown);
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Uganda CBC AI server listening on port ${PORT}`);
   });
 }

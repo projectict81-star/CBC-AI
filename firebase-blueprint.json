@@ -518,6 +518,265 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sourceUrl", "normalizedUrl", "sourceType", "title", "subject", "educationLevel", "classLevel", "topic", "transcriptAvailable", "transcriptSource", "summary", "researchDate", "status", "visibility", "ownerId", "createdAt", "updatedAt"]
+    },
+    "CommunityProfile": {
+      "title": "CommunityProfile",
+      "description": "Public opt-in community profile containing zero private email, phone, or academic grades.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "photoURL": { "type": "string", "maxLength": 300 },
+        "bio": { "type": "string", "maxLength": 280 },
+        "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "classLevel": { "type": "string", "maxLength": 20 },
+        "interests": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 40 } },
+        "joinDate": { "type": "string", "maxLength": 20 },
+        "totalXP": { "type": "integer" },
+        "weeklyXP": { "type": "integer" },
+        "weeklyPeriodKey": { "type": "string", "maxLength": 16 },
+        "monthlyXP": { "type": "integer" },
+        "monthlyPeriodKey": { "type": "string", "maxLength": 16 },
+        "level": { "type": "string", "enum": ["Beginner", "Explorer", "Active Learner", "Contributor", "Scholar", "Expert", "CBC Champion"] },
+        "badges": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 64 } },
+        "contributionCount": { "type": "integer" },
+        "activitiesCompleted": { "type": "integer" },
+        "lessonPlansCount": { "type": "integer" },
+        "quizzesCompleted": { "type": "integer" },
+        "onlineStatusEnabled": { "type": "boolean" },
+        "lastActiveAtMs": { "type": "integer" },
+        "showOnLeaderboard": { "type": "boolean" },
+        "showActivityPublicly": { "type": "boolean" },
+        "isSuspended": { "type": "boolean" },
+        "suspensionReason": { "type": "string", "maxLength": 300 },
+        "notificationPrefs": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "role", "joinDate", "totalXP", "weeklyXP", "weeklyPeriodKey", "monthlyXP", "monthlyPeriodKey", "level", "badges", "contributionCount", "activitiesCompleted", "lessonPlansCount", "quizzesCompleted", "onlineStatusEnabled", "lastActiveAtMs", "showOnLeaderboard", "showActivityPublicly", "isSuspended", "notificationPrefs", "createdAt", "updatedAt"]
+    },
+    "CommunityRoom": {
+      "title": "CommunityRoom",
+      "description": "Discussion room metadata managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 40 },
+        "sortOrder": { "type": "integer" },
+        "isLocked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "category", "sortOrder", "isLocked", "updatedAt"]
+    },
+    "CommunityMessage": {
+      "title": "CommunityMessage",
+      "description": "Real-time message in a public community discussion room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "senderRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "senderPhotoURL": { "type": "string", "maxLength": 300 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToName": { "type": "string", "maxLength": 48 },
+        "replyToExcerpt": { "type": "string", "maxLength": 160 },
+        "edited": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderId", "senderName", "senderRole", "text", "edited", "deleted", "createdAt", "updatedAt"]
+    },
+    "CommunityTyping": {
+      "title": "CommunityTyping",
+      "description": "Ephemeral typing indicator marker for a discussion room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "updatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "updatedAtMs", "updatedAt"]
+    },
+    "CommunityBlock": {
+      "title": "CommunityBlock",
+      "description": "Private per-user block record hiding messages from a blocked sender.",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedName": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedId", "createdAt"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Moderation report filed against a message, feed post, comment, or user profile.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["message", "post", "comment", "profile"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 64 },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "excerpt": { "type": "string", "maxLength": 400 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "XpTransaction": {
+      "title": "XpTransaction",
+      "description": "Immutable XP earning ledger entry with deterministic deduplication key.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dayKey": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "periodWeek": { "type": "string", "maxLength": 16 },
+        "periodMonth": { "type": "string", "maxLength": 16 },
+        "activityType": { "type": "string", "enum": ["learning_activity", "lesson_plan", "scheme_of_work", "assessment_questions", "quiz_completed", "daily_goal", "helpful_contribution", "helpful_recognition"] },
+        "points": { "type": "integer" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "flagged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txKey", "dayKey", "periodWeek", "periodMonth", "activityType", "points", "label", "flagged", "createdAt"]
+    },
+    "UserAchievement": {
+      "title": "UserAchievement",
+      "description": "Earned badge record for a user, keyed by userId_badgeId to prevent duplicates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "badgeId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "badgeId", "title", "description", "unlockedAt"]
+    },
+    "ActivityFeedPost": {
+      "title": "ActivityFeedPost",
+      "description": "Explicitly shared community post, achievement celebration, resource, or admin announcement.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "authorPhotoURL": { "type": "string", "maxLength": 300 },
+        "postType": { "type": "string", "enum": ["achievement", "level_up", "discussion", "resource", "announcement"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "resourceUrl": { "type": "string", "maxLength": 300 },
+        "reactionsCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorRole", "postType", "title", "body", "reactionsCount", "commentsCount", "pinned", "createdAt", "updatedAt"]
+    },
+    "ActivityReaction": {
+      "title": "ActivityReaction",
+      "description": "One reaction per user on an activity feed post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "emoji", "createdAt"]
+    },
+    "ActivityComment": {
+      "title": "ActivityComment",
+      "description": "Comment on an activity feed post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "authorRole", "text", "deleted", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Recipient-scoped in-app notification for community activity and announcements.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 48 },
+        "type": { "type": "string", "enum": ["reply", "reaction", "achievement", "level_up", "leaderboard", "announcement", "moderation"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "targetPage": { "type": "string", "maxLength": 40 },
+        "targetRef": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "type", "title", "body", "read", "createdAt"]
+    },
+    "CommunityConfig": {
+      "title": "CommunityConfig",
+      "description": "Administrator-managed XP rules, daily caps, and leaderboard controls.",
+      "type": "object",
+      "properties": {
+        "points": { "type": "object" },
+        "dailyCaps": { "type": "object" },
+        "totalDailyCap": { "type": "integer" },
+        "weeklyResetLabel": { "type": "string", "maxLength": 60 },
+        "leaderboardEnabled": { "type": "boolean" },
+        "allowPublicProfiles": { "type": "boolean" },
+        "guidelinesSummary": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["points", "dailyCaps", "totalDailyCap", "weeklyResetLabel", "leaderboardEnabled", "allowPublicProfiles", "guidelinesSummary", "updatedAt"]
+    },
+    "VoiceSession": {
+      "title": "VoiceSession",
+      "description": "Owner-private Voice AI Tutor conversation metadata without stored audio recordings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["student_tutor", "teacher_assistant", "general_learning", "spoken_quiz"] },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "educationLevel": { "type": "string", "enum": ["P1–P4", "P5–P7", "S1–S4", "S5–S6", "Teacher"] },
+        "language": { "type": "string", "enum": ["en", "sw", "lg"] },
+        "voiceName": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "durationSec": { "type": "integer" },
+        "turnCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mode", "subject", "educationLevel", "language", "voiceName", "durationSec", "turnCount", "createdAt", "updatedAt"]
+    },
+    "VoiceTurn": {
+      "title": "VoiceTurn",
+      "description": "Immutable owner-private text transcript turn belonging to a voice tutoring session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "role", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -616,6 +875,66 @@
     "/researchedResources/{resourceId}": {
       "schema": { "$ref": "#/entities/ResearchedResource" },
       "description": "Teacher/admin researched educational URLs (e.g., YouTube lessons) approved for supplementary AI Teacher retrieval."
+    },
+    "/communityProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/CommunityProfile" },
+      "description": "Public safe community profile cards with XP, levels, badges, and privacy toggles (no email/grades)."
+    },
+    "/communityRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/CommunityRoom" },
+      "description": "Discussion room metadata and lock state managed by administrators."
+    },
+    "/communityRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CommunityMessage" },
+      "description": "Real-time messages inside public community discussion rooms."
+    },
+    "/communityRooms/{roomId}/typing/{userId}": {
+      "schema": { "$ref": "#/entities/CommunityTyping" },
+      "description": "Lightweight ephemeral typing markers per discussion room."
+    },
+    "/communityBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/CommunityBlock" },
+      "description": "Private per-user block records for hiding messages from specific users."
+    },
+    "/communityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "Moderation reports visible only to the reporter and administrators."
+    },
+    "/xpTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/XpTransaction" },
+      "description": "Immutable XP transaction ledger with deterministic IDs to prevent duplicate awards."
+    },
+    "/userAchievements/{docId}": {
+      "schema": { "$ref": "#/entities/UserAchievement" },
+      "description": "Unlocked community badges keyed by userId_badgeId."
+    },
+    "/activityFeed/{postId}": {
+      "schema": { "$ref": "#/entities/ActivityFeedPost" },
+      "description": "Explicitly shared posts, achievements, level-ups, resources, and admin announcements."
+    },
+    "/activityFeed/{postId}/reactions/{userId}": {
+      "schema": { "$ref": "#/entities/ActivityReaction" },
+      "description": "Per-user reactions on activity feed posts."
+    },
+    "/activityFeed/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ActivityComment" },
+      "description": "Comments on activity feed posts."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private recipient-scoped in-app notifications."
+    },
+    "/communityConfig/{configId}": {
+      "schema": { "$ref": "#/entities/CommunityConfig" },
+      "description": "Admin-editable XP rules, daily caps, and leaderboard controls."
+    },
+    "/voiceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/VoiceSession" },
+      "description": "Owner-private Voice AI Tutor session records (no audio stored)."
+    },
+    "/voiceSessions/{sessionId}/turns/{turnId}": {
+      "schema": { "$ref": "#/entities/VoiceTurn" },
+      "description": "Owner-private text transcript turns inside a voice tutoring session."
     }
   }
 }
