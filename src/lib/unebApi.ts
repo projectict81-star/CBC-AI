@@ -1,11 +1,22 @@
 import { ApiError, type ImageUploadPayload } from './api';
+import {
+  STATIC_HOST_405_MESSAGE,
+  isStaticHost405,
+  resolveApiUrl,
+} from '../shared/apiBase';
 import type { ExamItemMappingSnippet } from '../shared/examItemIndex';
 import type {
   CompleteExamGradeResult,
   CompleteExamPaper,
 } from '../shared/examSimulatorTypes';
 import type { ResearchedResourcePromptSnippet } from '../shared/educationalResources';
+import type {
+  TeachingBoardLesson,
+  TeachingBoardStyle,
+} from '../shared/teachingBoardTypes';
 import { auth } from './firebase';
+
+export type { TeachingBoardLesson, TeachingBoardStyle };
 
 async function postUnebJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const user = auth.currentUser;
@@ -19,7 +30,7 @@ async function postUnebJson<T>(url: string, body: unknown, signal?: AbortSignal)
   }
   try {
     const idToken = await user.getIdToken();
-    const res = await fetch(url, {
+    const res = await fetch(resolveApiUrl(url), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -32,12 +43,19 @@ async function postUnebJson<T>(url: string, body: unknown, signal?: AbortSignal)
     if (!res.ok) {
       throw new ApiError(
         data.error ||
-          (res.status === 429
-            ? 'The AI service is busy right now. Please wait a few seconds and retry.'
-            : `Request failed (${res.status}).`),
+          (isStaticHost405(res.status)
+            ? STATIC_HOST_405_MESSAGE
+            : res.status === 429
+              ? 'The AI service is busy right now. Please wait a few seconds and retry.'
+              : `Request failed (${res.status}).`),
         res.status,
         Boolean(data.retryable ?? (res.status >= 500 || res.status === 429)),
-        data.errorKind || (res.status === 429 ? 'RATE_LIMIT' : 'SERVER_ERROR')
+        data.errorKind ||
+          (isStaticHost405(res.status)
+            ? 'STATIC_HOST_NO_BACKEND'
+            : res.status === 429
+              ? 'RATE_LIMIT'
+              : 'SERVER_ERROR')
       );
     }
     return data as T;
@@ -180,42 +198,13 @@ export function callStudyPlanGenerateApi(
   return postUnebJson('/api/study-plan/generate', payload, signal);
 }
 
-export interface TeachingBoardLesson {
-  title: string;
-  learningOutcome: string;
-  steps: Array<{
-    stepNumber: number;
-    heading: string;
-    boardText: string;
-    formulaOrKeyRule: string;
-    teacherExplanation: string;
-  }>;
-  diagram: {
-    title: string;
-    layout: 'horizontal' | 'cycle' | 'comparison';
-    nodes: Array<{
-      label: string;
-      detail: string;
-      connectorLabel: string;
-    }>;
-  };
-  workedExample: {
-    problem: string;
-    workingSteps: string[];
-    finalAnswer: string;
-  };
-  quickCheck: {
-    question: string;
-    answerHint: string;
-  };
-}
-
 export function callTeachingBoardApi(
   payload: {
     classLevel: string;
     subject: string;
     topic: string;
     goal?: string;
+    lessonStyle?: TeachingBoardStyle;
   },
   signal?: AbortSignal
 ): Promise<{ lesson: TeachingBoardLesson; modelUsed?: string; cached?: boolean }> {

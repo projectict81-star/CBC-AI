@@ -178,7 +178,8 @@ const TeachingBoardSchema = z.object({
   classLevel: z.string().max(20).default('S3'),
   subject: z.string().min(2).max(80),
   topic: z.string().min(2).max(160),
-  goal: z.string().max(600).default('Explain clearly with visual diagram and worked example'),
+  goal: z.string().max(600).default('Explain clearly with the best visual structure and worked example'),
+  lessonStyle: z.string().max(80).default('Auto (Best for Topic)'),
 });
 
 const ProjectAssistantSchema = z.object({
@@ -1014,10 +1015,11 @@ ${data.sourceText.trim() ? `\nSource notes / mistakes to base cards on:\n${data.
       if (!ensureApiKey(res)) return;
       const data = parsed.data;
       const cacheKey = buildPublicCacheKey({
-        route: 'teaching_board_v1',
+        route: 'teaching_board_v2',
         cls: data.classLevel,
-        subj: data.subject,
+        subj: data.subject.trim().toLowerCase(),
         topic: data.topic.trim().toLowerCase(),
+        style: data.lessonStyle.trim().toLowerCase(),
         goal: data.goal.trim().toLowerCase(),
       });
 
@@ -1026,89 +1028,144 @@ ${data.sourceText.trim() ? `\nSource notes / mistakes to base cards on:\n${data.
         primaryModel: fastModel,
         fallbackModels: standardFallbacks,
         cacheKey,
-        timeoutMs: 32_000,
+        timeoutMs: 36_000,
         abortSignal: ac.signal,
         buildRequest: (model) => ({
           model,
           input: `Create an interactive chalkboard lesson for ${data.classLevel} ${data.subject} on "${data.topic}".
-Goal: ${data.goal}`,
-          system_instruction: `You are an Interactive AI Teaching Board teacher for Ugandan CBC students.
-Return structured JSON containing:
-- title, learningOutcome, steps (4–6 clear sequential teaching cards with boardText, formulaOrKeyRule, teacherExplanation)
-- diagram: a clean structured educational flow/process diagram with title, layout ("horizontal" | "cycle" | "comparison"), and 3–6 labeled nodes (label, detail, role) plus optional connector labels — rendered safely with React SVG shapes (NO raw SVG/HTML code!).
-- workedExample (problem, workingSteps, finalAnswer)
-- quickCheck (question, answerHint)
-Return valid JSON matching the schema.`,
+Requested Lesson Style: ${data.lessonStyle}
+Learning Goal: ${data.goal}`,
+          system_instruction: `You are an Interactive AI Teaching Board teacher for Ugandan CBC students (P1–P7, S1–S4, S5–S6).
+Choose the BEST visual layout for this specific subject and topic (unless the learner requested a specific style):
+- "formula": Mathematics, Physics, Chemistry calculations (include formulaText, plus 3–4 nodes showing each variable, SI unit, and rearrangement in badge!).
+- "comparison": Contrasting two ideas/groups/reactions (include comparisonLeftTitle, comparisonRightTitle, and 3–5 comparisonRows!).
+- "timeline": History, evolution of ideas, chronological events (include 3–6 nodes in order with year/phase in badge!).
+- "hierarchy": Classification, biology kingdoms, government arms, essay outlines, literature themes (node 0 = root theme, remaining nodes = branches!).
+- "cycle": Repeating biological, chemical, or geographical cycles (3–6 stages!).
+- "table": Grammar rules, geography causes/impacts/solutions, data summaries, practical apparatus (include tableHeaders & 3–5 tableRows!).
+- "horizontal": Sequential step-by-step processes, experiments, or algorithms (3–5 clear nodes!).
+
+Return strictly valid JSON containing:
+- title, learningOutcome, lessonStyle, realLifeConnection (authentic Ugandan context)
+- keyTerms (3–5 concise term/meaning pairs)
+- commonMistakes (2–4 exam/study mistakes students make on this topic)
+- steps (4–6 clear sequential teaching cards with stepNumber, heading, boardText in Markdown/LaTeX, formulaOrKeyRule, teacherExplanation)
+- diagram (NO raw HTML/SVG! Fill the structured fields matching the chosen layout; keep unused optional arrays empty or omitted)
+- workedExample (title, formulaUsed, problem, workingSteps, finalAnswer) — for Humanities/Languages/CRE use a model analysis/essay paragraph example instead of math!
+- quickCheck (question, answerHint, expectedAnswer)`,
           response_format: {
             type: 'text',
             mime_type: 'application/json',
             schema: {
-                type: 'object',
-                properties: {
-                  title: { type: 'string' },
-                  learningOutcome: { type: 'string' },
-                  steps: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        stepNumber: { type: 'integer' },
-                        heading: { type: 'string' },
-                        boardText: { type: 'string' },
-                        formulaOrKeyRule: { type: 'string' },
-                        teacherExplanation: { type: 'string' },
-                      },
-                      required: ['stepNumber', 'heading', 'boardText', 'formulaOrKeyRule', 'teacherExplanation'],
-                    },
-                  },
-                  diagram: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                learningOutcome: { type: 'string' },
+                lessonStyle: { type: 'string' },
+                realLifeConnection: { type: 'string' },
+                keyTerms: {
+                  type: 'array',
+                  items: {
                     type: 'object',
                     properties: {
-                      title: { type: 'string' },
-                      layout: { type: 'string', enum: ['horizontal', 'cycle', 'comparison'] },
-                      nodes: {
-                        type: 'array',
-                        items: {
-                          type: 'object',
-                          properties: {
-                            label: { type: 'string' },
-                            detail: { type: 'string' },
-                            connectorLabel: { type: 'string' },
-                          },
-                          required: ['label', 'detail', 'connectorLabel'],
-                        },
-                      },
+                      term: { type: 'string' },
+                      meaning: { type: 'string' },
                     },
-                    required: ['title', 'layout', 'nodes'],
-                  },
-                  workedExample: {
-                    type: 'object',
-                    properties: {
-                      problem: { type: 'string' },
-                      workingSteps: { type: 'array', items: { type: 'string' } },
-                      finalAnswer: { type: 'string' },
-                    },
-                    required: ['problem', 'workingSteps', 'finalAnswer'],
-                  },
-                  quickCheck: {
-                    type: 'object',
-                    properties: {
-                      question: { type: 'string' },
-                      answerHint: { type: 'string' },
-                    },
-                    required: ['question', 'answerHint'],
+                    required: ['term', 'meaning'],
                   },
                 },
-                required: ['title', 'learningOutcome', 'steps', 'diagram', 'workedExample', 'quickCheck'],
+                commonMistakes: { type: 'array', items: { type: 'string' } },
+                steps: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      stepNumber: { type: 'integer' },
+                      heading: { type: 'string' },
+                      boardText: { type: 'string' },
+                      formulaOrKeyRule: { type: 'string' },
+                      teacherExplanation: { type: 'string' },
+                    },
+                    required: ['stepNumber', 'heading', 'boardText', 'formulaOrKeyRule', 'teacherExplanation'],
+                  },
+                },
+                diagram: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    layout: {
+                      type: 'string',
+                      enum: ['horizontal', 'cycle', 'comparison', 'timeline', 'hierarchy', 'formula', 'table'],
+                    },
+                    formulaText: { type: 'string' },
+                    comparisonLeftTitle: { type: 'string' },
+                    comparisonRightTitle: { type: 'string' },
+                    comparisonRows: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          aspect: { type: 'string' },
+                          left: { type: 'string' },
+                          right: { type: 'string' },
+                        },
+                        required: ['aspect', 'left', 'right'],
+                      },
+                    },
+                    tableHeaders: { type: 'array', items: { type: 'string' } },
+                    tableRows: {
+                      type: 'array',
+                      items: { type: 'array', items: { type: 'string' } },
+                    },
+                    nodes: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          label: { type: 'string' },
+                          detail: { type: 'string' },
+                          connectorLabel: { type: 'string' },
+                          badge: { type: 'string' },
+                        },
+                        required: ['label', 'detail', 'connectorLabel'],
+                      },
+                    },
+                  },
+                  required: ['title', 'layout', 'nodes'],
+                },
+                workedExample: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    formulaUsed: { type: 'string' },
+                    problem: { type: 'string' },
+                    workingSteps: { type: 'array', items: { type: 'string' } },
+                    finalAnswer: { type: 'string' },
+                  },
+                  required: ['problem', 'workingSteps', 'finalAnswer'],
+                },
+                quickCheck: {
+                  type: 'object',
+                  properties: {
+                    question: { type: 'string' },
+                    answerHint: { type: 'string' },
+                    expectedAnswer: { type: 'string' },
+                  },
+                  required: ['question', 'answerHint'],
+                },
               },
+              required: ['title', 'learningOutcome', 'steps', 'diagram', 'workedExample', 'quickCheck'],
             },
+          },
           generation_config: { thinking_level: model === fastModel ? 'low' : 'minimal' },
           store: false,
         }),
       });
 
-      const lesson = parseJsonSafe(execResult.interaction.output_text, null);
-      if (!lesson) return res.status(502).json({ error: 'Could not generate interactive lesson. Please retry.' });
+      const lesson = parseJsonSafe<Record<string, unknown> | null>(execResult.interaction.output_text, null);
+      if (!lesson || !Array.isArray((lesson as { steps?: unknown }).steps)) {
+        return res.status(502).json({ error: 'Could not generate interactive lesson. Please retry.' });
+      }
       return res.json({ lesson, modelUsed: execResult.modelUsed, cached: execResult.cached });
     } catch (err) {
       return sendClassifiedError(res, err);

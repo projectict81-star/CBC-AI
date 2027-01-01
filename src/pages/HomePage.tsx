@@ -19,6 +19,12 @@ export type PageKey =
   | 'assessments'
   | 'my-progress'
   | 'resources'
+  | 'guides'
+  | 'about'
+  | 'privacy'
+  | 'terms'
+  | 'disclaimer'
+  | 'contact'
   | 'profile'
   | 'admin';
 

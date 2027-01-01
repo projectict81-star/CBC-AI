@@ -1,0 +1,4 @@
+# Google AdSense ads.txt for Uganda CBC AI
+# After Google approves your AdSense account, replace the placeholder line below
+# (remove the leading "# ") with your real Publisher ID provided in AdSense > Account > Account information:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

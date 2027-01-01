@@ -22,15 +22,18 @@ import {
   CalendarClock,
   Presentation,
   WifiOff,
+  FileText,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
+import { PrivacyNoticeBanner } from './components/PrivacyNoticeBanner';
 import { saveFlashcard, saveMistakeEntry } from './lib/db';
 import { readOffline, useOnlineStatus, writeOffline, type OfflineSyncOp } from './lib/offlineStore';
 import type { PageKey } from './pages/HomePage';
 import type { UnebMasterSeed } from './pages/UnebMasterPage';
 import type { StudyHubTab } from './pages/StudyHubPage';
+import type { LegalPageKind } from './pages/LegalPages';
 
 const HomePage = lazy(() =>
   import('./pages/HomePage').then((module) => ({ default: module.HomePage }))
@@ -80,6 +83,27 @@ const ProfilePage = lazy(() =>
 const AdminPage = lazy(() =>
   import('./pages/AdminPage').then((module) => ({ default: module.AdminPage }))
 );
+const StudyGuidesPage = lazy(() =>
+  import('./pages/StudyGuidesPage').then((module) => ({ default: module.StudyGuidesPage }))
+);
+const LegalPages = lazy(() =>
+  import('./pages/LegalPages').then((module) => ({ default: module.LegalPages }))
+);
+
+const PUBLIC_HASH_ROUTES: PageKey[] = [
+  'guides',
+  'about',
+  'privacy',
+  'terms',
+  'disclaimer',
+  'contact',
+];
+
+function getInitialPageFromHash(): PageKey {
+  if (typeof window === 'undefined') return 'home';
+  const slug = window.location.hash.replace(/^#\/?/, '').trim() as PageKey;
+  return PUBLIC_HASH_ROUTES.includes(slug) ? slug : 'home';
+}
 
 function PageLoading() {
   return (
@@ -108,6 +132,7 @@ const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: typeof Home }> = [
   { key: 'assessments', label: 'Assessments', icon: CheckSquare },
   { key: 'my-progress', label: 'My Progress', icon: BarChart3 },
   { key: 'resources', label: 'Resources', icon: BookOpen },
+  { key: 'guides', label: 'Study Guides', icon: FileText },
   { key: 'profile', label: 'Profile and Settings', icon: Settings },
 ];
 
@@ -122,7 +147,7 @@ function AppShell() {
     clearAuthError,
     signInWithGoogle,
   } = useAuth();
-  const [page, setPage] = useState<PageKey>('home');
+  const [page, setPage] = useState<PageKey>(getInitialPageFromHash);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -206,6 +231,19 @@ function AppShell() {
     }
   }, [darkMode]);
 
+  useEffect(() => {
+    function handleHashChange() {
+      const slug = window.location.hash.replace(/^#\/?/, '').trim() as PageKey;
+      if (PUBLIC_HASH_ROUTES.includes(slug)) {
+        setPage(slug);
+      } else if (!slug) {
+        setPage('home');
+      }
+    }
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
   function navigate(
     target: PageKey,
     seed?: { classLevel: string; subject: string; topic: string; mode?: string }
@@ -213,6 +251,16 @@ function AppShell() {
     if (seed) setTutorSeed(seed);
     setPage(target);
     setDrawerOpen(false);
+    if (typeof window !== 'undefined') {
+      if (PUBLIC_HASH_ROUTES.includes(target)) {
+        const nextHash = `#/${target}`;
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(null, '', nextHash);
+        }
+      } else if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -531,6 +579,26 @@ function AppShell() {
                 }}
               />
             )}
+            {page === 'guides' && (
+              <StudyGuidesPage
+                onNavigateHome={() => navigate('home')}
+                onStartTutor={(ctx) => navigate('student-ai', ctx)}
+                onOpenExamSim={(ctx) => {
+                  setExamSeed(ctx);
+                  navigate('exam-simulator');
+                }}
+              />
+            )}
+            {(page === 'about' ||
+              page === 'privacy' ||
+              page === 'terms' ||
+              page === 'disclaimer' ||
+              page === 'contact') && (
+              <LegalPages
+                kind={page as LegalPageKind}
+                onNavigate={(target) => navigate(target)}
+              />
+            )}
             {page === 'profile' && (
               <ProfilePage
                 darkMode={darkMode}
@@ -540,7 +608,83 @@ function AppShell() {
             {page === 'admin' && <AdminPage />}
           </Suspense>
         </main>
+
+        <footer className="mt-8 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-600 dark:text-slate-400">
+            <div className="space-y-1">
+              <p className="font-semibold text-[#0b1d36] dark:text-slate-200">
+                © 2027 Uganda CBC AI
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Independent educational platform — not affiliated with NCDC, UNEB, or MoES.
+              </p>
+            </div>
+            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <a
+                href="#/guides"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('guides');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                Study Guides
+              </a>
+              <a
+                href="#/about"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('about');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                About Us
+              </a>
+              <a
+                href="#/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('privacy');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                Privacy Policy
+              </a>
+              <a
+                href="#/terms"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('terms');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                Terms of Service
+              </a>
+              <a
+                href="#/disclaimer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('disclaimer');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                Disclaimer
+              </a>
+              <a
+                href="#/contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('contact');
+                }}
+                className="hover:text-[#0d6a45] dark:hover:text-emerald-400 transition-colors"
+              >
+                Contact Us
+              </a>
+            </nav>
+          </div>
+        </footer>
       </div>
+      <PrivacyNoticeBanner onOpenPrivacy={() => navigate('privacy')} />
     </div>
   );
 }

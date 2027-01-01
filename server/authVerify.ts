@@ -163,8 +163,17 @@ export async function requireFirebaseAuth(req: Request, res: Response, next: Nex
   }
 }
 
+export function getAllowedOrigins(): string[] {
+  const raw = process.env.ALLOWED_ORIGINS || '';
+  return raw
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+}
+
 /**
- * Rejects cross-origin browser requests when an Origin header is supplied and does not match the app host.
+ * Rejects cross-origin browser requests when an Origin header is supplied and does not match the app host
+ * or an explicitly configured origin in ALLOWED_ORIGINS.
  */
 export function requireSameOriginIfPresent(req: Request, res: Response, next: NextFunction) {
   const origin = req.headers.origin;
@@ -181,6 +190,10 @@ export function requireSameOriginIfPresent(req: Request, res: Response, next: Ne
     const parsedOrigin = new URL(origin);
     if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
       return res.status(403).json({ error: 'Request origin is not permitted.', retryable: false });
+    }
+    const normalizedOrigin = parsedOrigin.origin.toLowerCase();
+    if (getAllowedOrigins().includes(normalizedOrigin)) {
+      return next();
     }
     if (parsedOrigin.host.toLowerCase() !== host.toLowerCase()) {
       return res.status(403).json({ error: 'Cross-origin request blocked.', retryable: false });

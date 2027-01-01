@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { AppSelect } from '../components/CustomSelect';
 import {
+  AlertCircle,
+  Bookmark,
+  BookOpen,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -8,129 +12,61 @@ import {
   Loader2,
   Presentation,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton } from '../components/VoiceControls';
+import { BoardVisualDiagram } from '../components/BoardVisualDiagram';
+import { ApiError } from '../lib/api';
 import {
   callAoiCoachApi,
   callProjectAssistantApi,
   callTeachingBoardApi,
   type TeachingBoardLesson,
+  type TeachingBoardStyle,
 } from '../lib/unebApi';
+import {
+  BOARD_LESSON_PRESETS,
+  COMMON_CBC_SUBJECTS,
+  TEACHING_BOARD_STYLES,
+  buildFallbackBoardLesson,
+  suggestGoalForLesson,
+} from '../shared/teachingBoardTypes';
+import { STATIC_HOST_405_MESSAGE, isStaticHost405 } from '../shared/apiBase';
 import { useOnlineStatus } from '../lib/offlineStore';
 
 type BoardTab = 'board' | 'projects' | 'aoi';
 
-function SafeStructuredDiagram({ diagram }: { diagram: TeachingBoardLesson['diagram'] }) {
-  const nodes = (diagram.nodes || []).slice(0, 6);
-  if (nodes.length === 0) return null;
+interface SavedBoardEntry {
+  id: string;
+  classLevel: string;
+  subject: string;
+  topic: string;
+  lessonStyle: string;
+  source: 'ai' | 'built_in';
+  savedAt: string;
+  lesson: TeachingBoardLesson;
+}
 
-  const boxW = 170;
-  const boxH = 74;
-  const gap = 36;
-  const totalW = nodes.length * boxW + Math.max(0, nodes.length - 1) * gap + 24;
-  const totalH = diagram.layout === 'comparison' ? 140 : 128;
+const SAVED_BOARDS_KEY = 'ug_cbc_saved_boards_v1';
 
-  return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-2 overflow-x-auto">
-      <p className="text-xs font-bold text-[#0b1d36] dark:text-white">{diagram.title}</p>
-      <svg
-        viewBox={`0 0 ${totalW} ${totalH}`}
-        className="w-full min-w-[520px] h-auto"
-        role="img"
-        aria-label={diagram.title}
-      >
-        <defs>
-          <marker id="cbcArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#0d6a45" />
-          </marker>
-        </defs>
-        {nodes.map((node, i) => {
-          const x = 12 + i * (boxW + gap);
-          const y = 26;
-          return (
-            <g key={`${node.label}-${i}`}>
-              <rect
-                x={x}
-                y={y}
-                width={boxW}
-                height={boxH}
-                rx={10}
-                fill="#0b1d36"
-                stroke="#0d6a45"
-                strokeWidth={2}
-              />
-              <text
-                x={x + boxW / 2}
-                y={y + 28}
-                textAnchor="middle"
-                fill="#ffffff"
-                fontSize={12}
-                fontWeight="700"
-              >
-                {node.label.slice(0, 22)}
-              </text>
-              <text
-                x={x + boxW / 2}
-                y={y + 49}
-                textAnchor="middle"
-                fill="#cbd5e1"
-                fontSize={9.5}
-              >
-                {node.detail.slice(0, 28)}
-              </text>
-              {node.detail.length > 28 && (
-                <text
-                  x={x + boxW / 2}
-                  y={y + 62}
-                  textAnchor="middle"
-                  fill="#94a3b8"
-                  fontSize={9}
-                >
-                  {node.detail.slice(28, 54)}
-                </text>
-              )}
-              {i < nodes.length - 1 && (
-                <>
-                  <line
-                    x1={x + boxW + 2}
-                    y1={y + boxH / 2}
-                    x2={x + boxW + gap - 4}
-                    y2={y + boxH / 2}
-                    stroke="#0d6a45"
-                    strokeWidth={2}
-                    markerEnd="url(#cbcArrow)"
-                  />
-                  {node.connectorLabel && (
-                    <text
-                      x={x + boxW + gap / 2}
-                      y={y + boxH / 2 - 8}
-                      textAnchor="middle"
-                      fill="#0d6a45"
-                      fontSize={8.5}
-                      fontWeight="600"
-                    >
-                      {node.connectorLabel.slice(0, 12)}
-                    </text>
-                  )}
-                </>
-              )}
-            </g>
-          );
-        })}
-        {diagram.layout === 'cycle' && nodes.length > 2 && (
-          <path
-            d={`M ${12 + (nodes.length - 1) * (boxW + gap) + boxW / 2} ${26 + boxH} Q ${totalW / 2} ${totalH + 8} ${12 + boxW / 2} ${26 + boxH + 4}`}
-            fill="none"
-            stroke="#0d6a45"
-            strokeWidth={1.6}
-            strokeDasharray="4 3"
-            markerEnd="url(#cbcArrow)"
-          />
-        )}
-      </svg>
-    </div>
-  );
+function readSavedBoards(): SavedBoardEntry[] {
+  try {
+    const raw = localStorage.getItem(SAVED_BOARDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedBoards(entries: SavedBoardEntry[]): void {
+  try {
+    localStorage.setItem(SAVED_BOARDS_KEY, JSON.stringify(entries.slice(0, 12)));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function TeachingBoardPage() {
@@ -138,13 +74,23 @@ export function TeachingBoardPage() {
   const [tab, setTab] = useState<BoardTab>('board');
 
   // Teaching Board state
-  const [tbClass, setTbClass] = useState('S3');
-  const [tbSubject, setTbSubject] = useState('Biology');
-  const [tbTopic, setTbTopic] = useState('Photosynthesis');
-  const [tbGoal, setTbGoal] = useState('Explain stages clearly with a process diagram and worked example');
+  const [tbClass, setTbClass] = useState('S1');
+  const [tbSubject, setTbSubject] = useState('Physics');
+  const [tbTopic, setTbTopic] = useState('Density');
+  const [tbStyle, setTbStyle] = useState<TeachingBoardStyle>('Auto (Best for Topic)');
+  const [tbGoal, setTbGoal] = useState(
+    suggestGoalForLesson('Physics', 'Auto (Best for Topic)', 'Density')
+  );
+  const [tbGoalEdited, setTbGoalEdited] = useState(false);
   const [tbLesson, setTbLesson] = useState<TeachingBoardLesson | null>(null);
+  const [tbLessonSource, setTbLessonSource] = useState<'ai' | 'built_in' | null>(null);
   const [tbStep, setTbStep] = useState(0);
   const [tbBusy, setTbBusy] = useState(false);
+  const [boardSurface, setBoardSurface] = useState<'chalkboard' | 'clean'>('chalkboard');
+  const [studentCheckAnswer, setStudentCheckAnswer] = useState('');
+  const [showCheckAnswer, setShowCheckAnswer] = useState(false);
+  const [savedBoards, setSavedBoards] = useState<SavedBoardEntry[]>(readSavedBoards);
+  const [boardNotice, setBoardNotice] = useState<string | null>(null);
 
   // Project Assistant state
   const [pjClass, setPjClass] = useState('S4');
@@ -175,21 +121,83 @@ export function TeachingBoardPage() {
 
   const [error, setError] = useState<string | null>(null);
 
-  async function buildBoardLesson() {
-    if (!online || tbBusy) return;
-    setTbBusy(true);
+  function updateGoalIfAuto(nextSubject: string, nextStyle: TeachingBoardStyle, nextTopic: string) {
+    if (!tbGoalEdited) {
+      setTbGoal(suggestGoalForLesson(nextSubject, nextStyle, nextTopic));
+    }
+  }
+
+  function applyPreset(preset: (typeof BOARD_LESSON_PRESETS)[number]) {
+    setTbClass(preset.classLevel);
+    setTbSubject(preset.subject);
+    setTbTopic(preset.topic);
+    setTbStyle(preset.style);
+    setTbGoal(preset.goal);
+    setTbGoalEdited(false);
     setError(null);
+    setBoardNotice(null);
+  }
+
+  function persistBoard(lesson: TeachingBoardLesson, source: 'ai' | 'built_in') {
+    const entry: SavedBoardEntry = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      classLevel: tbClass,
+      subject: tbSubject,
+      topic: tbTopic,
+      lessonStyle: lesson.lessonStyle || tbStyle,
+      source,
+      savedAt: new Date().toISOString(),
+      lesson,
+    };
+    const next = [entry, ...savedBoards.filter((e) => e.lesson.title !== lesson.title)].slice(0, 10);
+    setSavedBoards(next);
+    writeSavedBoards(next);
+  }
+
+  function openFallbackLesson(noticeText: string) {
+    const fallback = buildFallbackBoardLesson(tbClass, tbSubject, tbTopic, tbStyle, tbGoal);
+    setTbLesson(fallback);
+    setTbLessonSource('built_in');
+    setTbStep(0);
+    setStudentCheckAnswer('');
+    setShowCheckAnswer(false);
+    setBoardNotice(noticeText);
+    setError(null);
+  }
+
+  async function buildBoardLesson() {
+    if (tbBusy) return;
+    setError(null);
+    setBoardNotice(null);
+
+    if (!online) {
+      openFallbackLesson(
+        'You are offline right now, so a built-in interactive lesson guide was opened on the board.'
+      );
+      return;
+    }
+
+    setTbBusy(true);
     try {
       const res = await callTeachingBoardApi({
         classLevel: tbClass,
         subject: tbSubject,
         topic: tbTopic,
         goal: tbGoal,
+        lessonStyle: tbStyle,
       });
       setTbLesson(res.lesson);
+      setTbLessonSource('ai');
       setTbStep(0);
+      setStudentCheckAnswer('');
+      setShowCheckAnswer(false);
+      persistBoard(res.lesson, 'ai');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not build teaching board lesson.');
+      if (err instanceof ApiError && isStaticHost405(err.status)) {
+        openFallbackLesson(STATIC_HOST_405_MESSAGE);
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not build teaching board lesson.');
+      }
     } finally {
       setTbBusy(false);
     }
@@ -239,11 +247,19 @@ export function TeachingBoardPage() {
     }
   }
 
+  function deleteSavedBoard(id: string) {
+    const next = savedBoards.filter((e) => e.id !== id);
+    setSavedBoards(next);
+    writeSavedBoards(next);
+  }
+
+  const activeStep = tbLesson?.steps[tbStep];
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
       <div>
         <p className="text-xs font-medium text-[#0d6a45] dark:text-emerald-400">
-          Visual Lessons · S3–S4 CBC Projects · Activity of Integration
+          Visual Lessons for Every Subject · S3–S4 CBC Projects · Activity of Integration
         </p>
         <h1 className="text-2xl font-bold text-[#0b1d36] dark:text-white mt-0.5">
           Interactive Board, Projects &amp; AoI
@@ -279,15 +295,26 @@ export function TeachingBoardPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-800 dark:text-red-200">
-          {error}
+        <div
+          role="alert"
+          className="rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-800 dark:text-red-200 flex items-start gap-2"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {boardNotice && (
+        <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-950 dark:text-amber-100 flex items-start gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <span>{boardNotice}</span>
         </div>
       )}
 
       {/* TAB 1: Interactive AI Teaching Board */}
       {tab === 'board' && (
         <div className="space-y-5">
-          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <AppSelect
                 label="Select Class"
@@ -295,83 +322,240 @@ export function TeachingBoardPage() {
                 onChange={(e) => setTbClass(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
               >
-                {['P6', 'P7', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((c) => <option key={c} value={c}>{c}</option>)}
+                {['P5', 'P6', 'P7', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
               </AppSelect>
-              <input
-                type="text"
-                value={tbSubject}
-                onChange={(e) => setTbSubject(e.target.value)}
-                placeholder="Subject"
-                className="h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
-              />
+
+              <div>
+                <input
+                  type="text"
+                  list="cbc-subject-suggestions"
+                  value={tbSubject}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTbSubject(val);
+                    updateGoalIfAuto(val, tbStyle, tbTopic);
+                  }}
+                  placeholder="Subject (e.g., Physics, History)"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
+                />
+                <datalist id="cbc-subject-suggestions">
+                  {COMMON_CBC_SUBJECTS.map((sub) => (
+                    <option key={sub} value={sub} />
+                  ))}
+                </datalist>
+              </div>
+
               <input
                 type="text"
                 value={tbTopic}
-                onChange={(e) => setTbTopic(e.target.value)}
-                placeholder="Topic"
-                className="h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm lg:col-span-2"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTbTopic(val);
+                  updateGoalIfAuto(tbSubject, tbStyle, val);
+                }}
+                placeholder="Topic (e.g., Density, Colonial Rule)"
+                className="h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
               />
+
+              <AppSelect
+                label="Lesson Style"
+                value={tbStyle}
+                onChange={(e) => {
+                  const nextStyle = e.target.value as TeachingBoardStyle;
+                  setTbStyle(nextStyle);
+                  setTbGoalEdited(false);
+                  setTbGoal(suggestGoalForLesson(tbSubject, nextStyle, tbTopic));
+                }}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+              >
+                {TEACHING_BOARD_STYLES.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </AppSelect>
             </div>
+
             <input
               type="text"
               value={tbGoal}
-              onChange={(e) => setTbGoal(e.target.value)}
+              onChange={(e) => {
+                setTbGoal(e.target.value);
+                setTbGoalEdited(true);
+              }}
               placeholder="What should the board illustrate or solve?"
               className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
             />
-            <button
-              type="button"
-              onClick={() => void buildBoardLesson()}
-              disabled={tbBusy || !online}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0d6a45] text-white text-sm font-semibold disabled:opacity-60"
-            >
-              {tbBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              <span>{tbBusy ? 'Preparing Board...' : 'Open Lesson on Board'}</span>
-            </button>
+
+            {/* Quick Cross-Subject Starters */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Quick lesson presets across subjects:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {BOARD_LESSON_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-[#0d6a45] text-[11px] font-medium text-slate-700 dark:text-slate-300 transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void buildBoardLesson()}
+                disabled={tbBusy}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {tbBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                <span>{tbBusy ? 'Preparing Board...' : 'Open Lesson on Board'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openFallbackLesson(
+                    'Opened built-in offline study framework. Click "Open Lesson on Board" when connected to the live AI server for a fully customised lesson.'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Instant Offline Guide</span>
+              </button>
+            </div>
           </div>
 
           {tbLesson && (
             <div className="space-y-5">
-              <div className="rounded-2xl bg-[#0b1d36] text-white p-6 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/15 pb-3">
-                  <div>
-                    <p className="text-xs text-emerald-300">
-                      {tbClass} · {tbSubject} · Step {tbStep + 1} of {tbLesson.steps.length}
+              {/* Interactive Board Card */}
+              <div
+                className={`rounded-2xl p-5 sm:p-6 space-y-4 border transition-colors ${
+                  boardSurface === 'chalkboard'
+                    ? 'bg-[#0b1d36] text-white border-[#0d6a45]/40'
+                    : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <div
+                  className={`flex flex-wrap items-start justify-between gap-3 border-b pb-3 ${
+                    boardSurface === 'chalkboard' ? 'border-white/15' : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <p
+                      className={`text-xs font-medium ${
+                        boardSurface === 'chalkboard' ? 'text-emerald-300' : 'text-[#0d6a45] dark:text-emerald-400'
+                      }`}
+                    >
+                      {tbClass} · {tbSubject} · {tbLesson.lessonStyle || tbStyle} ·{' '}
+                      {tbLessonSource === 'ai' ? 'Live AI Lesson' : 'Built-In Guide'}
                     </p>
-                    <h2 className="text-xl font-bold mt-0.5">{tbLesson.title}</h2>
-                    <p className="text-xs text-slate-300 mt-1">Outcome: {tbLesson.learningOutcome}</p>
+                    <h2 className="text-xl font-bold">{tbLesson.title}</h2>
+                    <p
+                      className={`text-xs ${
+                        boardSurface === 'chalkboard' ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Outcome: {tbLesson.learningOutcome}
+                    </p>
                   </div>
-                  <SpeakButton
-                    text={`${tbLesson.steps[tbStep]?.heading || ''}. ${tbLesson.steps[tbStep]?.teacherExplanation || ''}`}
-                    language="English"
-                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setBoardSurface((v) => (v === 'chalkboard' ? 'clean' : 'chalkboard'))}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                        boardSurface === 'chalkboard'
+                          ? 'border-white/25 text-slate-200 hover:bg-white/10'
+                          : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {boardSurface === 'chalkboard' ? 'Paper View' : 'Chalkboard'}
+                    </button>
+                    <SpeakButton
+                      text={`${activeStep?.heading || ''}. ${activeStep?.teacherExplanation || ''}`}
+                      language="English"
+                    />
+                  </div>
                 </div>
 
-                {tbLesson.steps[tbStep] && (
+                {/* Clickable Step Navigation Pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {tbLesson.steps.map((s, idx) => (
+                    <button
+                      key={s.stepNumber || idx}
+                      type="button"
+                      onClick={() => setTbStep(idx)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        tbStep === idx
+                          ? 'bg-[#0d6a45] text-white'
+                          : boardSurface === 'chalkboard'
+                            ? 'bg-white/10 text-slate-200 hover:bg-white/20'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {idx + 1}. {s.heading}
+                    </button>
+                  ))}
+                </div>
+
+                {activeStep && (
                   <div className="space-y-3 py-2">
-                    <h3 className="text-base font-bold text-emerald-300">
-                      {tbLesson.steps[tbStep].stepNumber}. {tbLesson.steps[tbStep].heading}
+                    <h3
+                      className={`text-base font-bold ${
+                        boardSurface === 'chalkboard' ? 'text-emerald-300' : 'text-[#0b1d36] dark:text-emerald-400'
+                      }`}
+                    >
+                      Step {tbStep + 1} of {tbLesson.steps.length}: {activeStep.heading}
                     </h3>
-                    <div className="rounded-xl bg-white/5 border border-white/10 p-4 text-sm">
-                      <MathMarkdown content={tbLesson.steps[tbStep].boardText} />
+                    <div
+                      className={`rounded-xl p-4 text-sm border ${
+                        boardSurface === 'chalkboard'
+                          ? 'bg-white/5 border-white/10'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <MathMarkdown content={activeStep.boardText} />
                     </div>
-                    {tbLesson.steps[tbStep].formulaOrKeyRule && (
-                      <div className="rounded-lg bg-[#0d6a45]/30 border border-emerald-400/40 px-4 py-2.5 text-xs font-mono">
-                        Key Rule: {tbLesson.steps[tbStep].formulaOrKeyRule}
+                    {activeStep.formulaOrKeyRule && (
+                      <div
+                        className={`rounded-lg px-4 py-2.5 text-xs font-mono border ${
+                          boardSurface === 'chalkboard'
+                            ? 'bg-[#0d6a45]/30 border-emerald-400/40 text-emerald-100'
+                            : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
+                        }`}
+                      >
+                        Key Rule: {activeStep.formulaOrKeyRule}
                       </div>
                     )}
-                    <p className="text-sm text-slate-200 leading-relaxed">
-                      {tbLesson.steps[tbStep].teacherExplanation}
+                    <p
+                      className={`text-sm leading-relaxed ${
+                        boardSurface === 'chalkboard' ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {activeStep.teacherExplanation}
                     </p>
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-3 border-t border-white/15">
+                <div
+                  className={`flex items-center justify-between pt-3 border-t ${
+                    boardSurface === 'chalkboard' ? 'border-white/15' : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
                   <button
                     type="button"
                     disabled={tbStep <= 0}
                     onClick={() => setTbStep((s) => Math.max(0, s - 1))}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold disabled:opacity-40"
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 ${
+                      boardSurface === 'chalkboard'
+                        ? 'bg-white/10 hover:bg-white/20 text-white'
+                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
+                    }`}
                   >
                     <ChevronLeft className="h-4 w-4" /> Previous
                   </button>
@@ -379,40 +563,159 @@ export function TeachingBoardPage() {
                     type="button"
                     disabled={tbStep >= tbLesson.steps.length - 1}
                     onClick={() => setTbStep((s) => Math.min(tbLesson.steps.length - 1, s + 1))}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-xs font-semibold disabled:opacity-40"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-xs font-semibold disabled:opacity-40"
                   >
                     Next Step <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              <SafeStructuredDiagram diagram={tbLesson.diagram} />
+              {/* Adaptive Multi-Layout Visual Renderer */}
+              <BoardVisualDiagram diagram={tbLesson.diagram} />
 
+              {/* Key Terms, Real-Life Link & Common Mistakes */}
+              {(tbLesson.keyTerms?.length || tbLesson.realLifeConnection || tbLesson.commonMistakes?.length) && (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {tbLesson.keyTerms && tbLesson.keyTerms.length > 0 && (
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                      <h3 className="text-xs font-bold text-[#0b1d36] dark:text-white">Key Vocabulary</h3>
+                      <dl className="space-y-1.5 text-xs">
+                        {tbLesson.keyTerms.map((item, i) => (
+                          <div key={i}>
+                            <dt className="font-semibold text-[#0d6a45] dark:text-emerald-400">{item.term}</dt>
+                            <dd className="text-slate-600 dark:text-slate-300 leading-relaxed">{item.meaning}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  )}
+
+                  {tbLesson.realLifeConnection && (
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                      <h3 className="text-xs font-bold text-[#0b1d36] dark:text-white">Ugandan Real-Life Connection</h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {tbLesson.realLifeConnection}
+                      </p>
+                    </div>
+                  )}
+
+                  {tbLesson.commonMistakes && tbLesson.commonMistakes.length > 0 && (
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                      <h3 className="text-xs font-bold text-[#0b1d36] dark:text-white">Common Mistakes to Avoid</h3>
+                      <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4">
+                        {tbLesson.commonMistakes.map((m, i) => (
+                          <li key={i} className="leading-relaxed">{m}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Worked Example & Interactive Quick Check */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2">
-                  <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">Worked Example</h3>
-                  <p className="text-sm">{tbLesson.workedExample.problem}</p>
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">
+                      {tbLesson.workedExample.title || 'Worked Example'}
+                    </h3>
+                    {tbLesson.workedExample.formulaUsed && (
+                      <span className="text-[11px] font-mono text-[#0d6a45] dark:text-emerald-400">
+                        {tbLesson.workedExample.formulaUsed}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm leading-relaxed">{tbLesson.workedExample.problem}</p>
                   <ol className="list-decimal pl-5 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                     {tbLesson.workedExample.workingSteps.map((ws, idx) => (
-                      <li key={idx}>{ws}</li>
+                      <li key={idx} className="leading-relaxed">{ws}</li>
                     ))}
                   </ol>
                   <p className="text-xs font-bold text-[#0d6a45] dark:text-emerald-400 pt-1">
                     Answer: {tbLesson.workedExample.finalAnswer}
                   </p>
                 </div>
-                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2">
-                  <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">Quick Check</h3>
-                  <p className="text-sm">{tbLesson.quickCheck.question}</p>
-                  <details className="text-xs pt-2">
-                    <summary className="cursor-pointer font-semibold text-[#0d6a45] dark:text-emerald-400">
-                      Show hint
-                    </summary>
-                    <p className="mt-1.5 text-slate-600 dark:text-slate-300">
-                      {tbLesson.quickCheck.answerHint}
-                    </p>
-                  </details>
+
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">Interactive Quick Check</h3>
+                  <p className="text-sm leading-relaxed">{tbLesson.quickCheck.question}</p>
+                  <textarea
+                    rows={2}
+                    value={studentCheckAnswer}
+                    onChange={(e) => setStudentCheckAnswer(e.target.value)}
+                    placeholder="Try writing your answer first..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCheckAnswer((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-xs font-semibold"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{showCheckAnswer ? 'Hide Hint & Answer' : 'Check My Answer'}</span>
+                    </button>
+                  </div>
+                  {showCheckAnswer && (
+                    <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 space-y-1.5 text-xs">
+                      <p className="text-slate-700 dark:text-slate-200">
+                        <strong>Hint:</strong> {tbLesson.quickCheck.answerHint}
+                      </p>
+                      {tbLesson.quickCheck.expectedAnswer && (
+                        <p className="text-emerald-900 dark:text-emerald-200">
+                          <strong>Model Answer:</strong> {tbLesson.quickCheck.expectedAnswer}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Saved Offline Board Lessons */}
+          {savedBoards.length > 0 && (
+            <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#0b1d36] dark:text-white">
+                <Bookmark className="h-3.5 w-3.5 text-[#0d6a45]" />
+                <span>Saved Lessons on This Device</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {savedBoards.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTbClass(entry.classLevel);
+                        setTbSubject(entry.subject);
+                        setTbTopic(entry.topic);
+                        setTbLesson(entry.lesson);
+                        setTbLessonSource(entry.source);
+                        setTbStep(0);
+                        setStudentCheckAnswer('');
+                        setShowCheckAnswer(false);
+                        setBoardNotice(null);
+                      }}
+                      className="text-left min-w-0 flex-1 hover:text-[#0d6a45] dark:hover:text-emerald-400"
+                    >
+                      <p className="font-semibold truncate">{entry.lesson.title}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {entry.classLevel} · {entry.subject}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedBoard(entry.id)}
+                      aria-label={`Remove ${entry.lesson.title}`}
+                      className="p-1 text-slate-400 hover:text-red-600 shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           )}

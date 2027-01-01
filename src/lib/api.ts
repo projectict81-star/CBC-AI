@@ -18,6 +18,11 @@ import type {
   ResearchedSourceType,
   ResearchedTranscriptSource,
 } from '../shared/educationalResources';
+import {
+  STATIC_HOST_405_MESSAGE,
+  isStaticHost405,
+  resolveApiUrl,
+} from '../shared/apiBase';
 import { auth } from './firebase';
 
 export interface SourceCitation {
@@ -103,7 +108,7 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
   }
   try {
     const idToken = await user.getIdToken();
-    const res = await fetch(url, {
+    const res = await fetch(resolveApiUrl(url), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -116,12 +121,19 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
     if (!res.ok) {
       throw new ApiError(
         data.error ||
-          (res.status === 429
-            ? 'The AI service is busy right now. Please wait a few seconds and click Retry.'
-            : `Request failed (${res.status}). Please try again.`),
+          (isStaticHost405(res.status)
+            ? STATIC_HOST_405_MESSAGE
+            : res.status === 429
+              ? 'The AI service is busy right now. Please wait a few seconds and click Retry.'
+              : `Request failed (${res.status}). Please try again.`),
         res.status,
         Boolean(data.retryable ?? (res.status >= 500 || res.status === 429)),
-        data.errorKind || (res.status === 429 ? 'RATE_LIMIT' : 'SERVER_ERROR')
+        data.errorKind ||
+          (isStaticHost405(res.status)
+            ? 'STATIC_HOST_NO_BACKEND'
+            : res.status === 429
+              ? 'RATE_LIMIT'
+              : 'SERVER_ERROR')
       );
     }
     return data as T;
@@ -503,9 +515,14 @@ export interface AnalyzedEducationDocumentResponse {
 export async function getEducationUpdateStatusApi(
   signal?: AbortSignal
 ): Promise<EducationUpdateStatusResponse> {
-  const res = await fetch('/api/education-updates/status', { signal });
+  const res = await fetch(resolveApiUrl('/api/education-updates/status'), { signal });
   if (!res.ok) {
-    throw new ApiError('Could not load update monitor status.', res.status, false, 'SERVER_ERROR');
+    throw new ApiError(
+      isStaticHost405(res.status) ? STATIC_HOST_405_MESSAGE : 'Could not load update monitor status.',
+      res.status,
+      false,
+      isStaticHost405(res.status) ? 'STATIC_HOST_NO_BACKEND' : 'SERVER_ERROR'
+    );
   }
   return (await res.json()) as EducationUpdateStatusResponse;
 }

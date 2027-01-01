@@ -30,6 +30,7 @@ import {
 } from './src/shared/learningProfile.ts';
 import { buildResearchedResourcesPromptBlock } from './src/shared/educationalResources.ts';
 import {
+  getAllowedOrigins,
   isSafeHttpUrl,
   requireFirebaseAuth,
   requireSameOriginIfPresent,
@@ -50,6 +51,24 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Permissions-Policy', 'microphone=(self), camera=(self), geolocation=(), payment=()');
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Explicit allowlist CORS support for separate static frontends (never wildcard *)
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    const normalized = origin.trim().replace(/\/+$/, '').toLowerCase();
+    if (getAllowedOrigins().includes(normalized)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (req.method === 'OPTIONS') {
+        return res.sendStatus(204);
+      }
+    }
   }
   next();
 });
