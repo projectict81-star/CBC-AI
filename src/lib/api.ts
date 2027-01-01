@@ -12,6 +12,12 @@ import type {
   SourceCheckResult,
   UpdateChangeType,
 } from '../shared/curriculumUpdates';
+import type { StudentLearningProfile, TeacherSignal } from '../shared/learningProfile';
+import type {
+  ResearchedResourcePromptSnippet,
+  ResearchedSourceType,
+  ResearchedTranscriptSource,
+} from '../shared/educationalResources';
 import { auth } from './firebase';
 
 export interface SourceCitation {
@@ -27,6 +33,7 @@ export interface ImageUploadPayload {
 
 export interface TutorResponse {
   text: string;
+  teacherSignal?: TeacherSignal | null;
   curriculumAligned: boolean;
   sources: SourceCitation[];
   detectedSubject?: string;
@@ -254,6 +261,8 @@ export function callTutorApi(
     lastCurriculumSyncDate?: string;
     useWebGrounding?: boolean;
     includeWhyGoodAnswer?: boolean;
+    studentProfile?: Partial<StudentLearningProfile>;
+    researchedResources?: ResearchedResourcePromptSnippet[];
   },
   signal?: AbortSignal
 ): Promise<TutorResponse> {
@@ -568,5 +577,49 @@ export function extractExamItemsApi(
 ): Promise<ExtractExamItemsResponse> {
   return postJson<ExtractExamItemsResponse>('/api/exam-items/extract', payload, signal);
 }
+
+export interface ResearchAnalyzeResponse {
+  sourceUrl: string;
+  normalizedUrl: string;
+  sourceType: ResearchedSourceType;
+  videoId?: string;
+  title: string;
+  channelOrAuthor?: string;
+  subject: string;
+  educationLevel: 'Primary' | 'Lower Secondary' | 'Upper Secondary';
+  classLevel: string;
+  topic: string;
+  transcriptAvailable: boolean;
+  transcriptSource: ResearchedTranscriptSource;
+  limitationNote?: string;
+  summary: string;
+  definitions: string[];
+  keyExplanations: string[];
+  workedExamples: string[];
+  teachingApproach: string;
+  lessonSequence: string[];
+  curriculumComparison: string;
+  examTechniques: string[];
+  structuredNotes: string;
+  researchDate: string;
+  modelUsed?: string;
+  canAnalyzeWithManualNotes?: boolean;
+}
+
+export function callResearchAnalyzeApi(
+  payload: {
+    url: string;
+    subject: string;
+    educationLevel: 'Primary' | 'Lower Secondary' | 'Upper Secondary';
+    classLevel: string;
+    topic?: string;
+    manualNotes?: string;
+    manualTitle?: string;
+  },
+  signal?: AbortSignal
+): Promise<ResearchAnalyzeResponse> {
+  return postJson<ResearchAnalyzeResponse>('/api/research/analyze', payload, signal);
+}
+
 
 

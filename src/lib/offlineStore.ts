@@ -26,7 +26,9 @@ export type OfflineKey =
   | 'verified_education_updates'
   | 'education_sync_meta'
   | 'dismissed_update_ids'
-  | 'exam_item_mappings';
+  | 'exam_item_mappings'
+  | 'learning_profile'
+  | 'researched_resources';
 
 export interface SavedExplanationItem {
   id: string;

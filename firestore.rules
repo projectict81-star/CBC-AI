@@ -464,6 +464,59 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidLearningProfile(data) {
+      return data.keys().hasAll(['userId', 'classLevel', 'totalCorrect', 'totalIncorrect', 'sessionsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'classLevel', 'subjectsStudied', 'topicsUnderstood', 'topicsNeedingHelp', 'recentMistakes', 'topicStats', 'totalCorrect', 'totalIncorrect', 'sessionsCount', 'lastSubject', 'lastTopic', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 20
+        && isValidOptionalList(data, 'subjectsStudied', 20)
+        && isValidOptionalList(data, 'topicsUnderstood', 30)
+        && isValidOptionalList(data, 'topicsNeedingHelp', 30)
+        && isValidOptionalList(data, 'recentMistakes', 20)
+        && isValidOptionalList(data, 'topicStats', 35)
+        && data.totalCorrect is int && data.totalCorrect >= 0 && data.totalCorrect <= 99999
+        && data.totalIncorrect is int && data.totalIncorrect >= 0 && data.totalIncorrect <= 99999
+        && data.sessionsCount is int && data.sessionsCount >= 0 && data.sessionsCount <= 99999
+        && isValidOptionalString(data, 'lastSubject', 80)
+        && isValidOptionalString(data, 'lastTopic', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResearchedResource(data) {
+      return data.keys().hasAll(['sourceUrl', 'normalizedUrl', 'sourceType', 'title', 'subject', 'educationLevel', 'classLevel', 'topic', 'transcriptAvailable', 'transcriptSource', 'summary', 'researchDate', 'status', 'visibility', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['sourceUrl', 'normalizedUrl', 'sourceType', 'videoId', 'title', 'channelOrAuthor', 'subject', 'educationLevel', 'classLevel', 'topic', 'transcriptAvailable', 'transcriptSource', 'limitationNote', 'summary', 'definitions', 'keyExplanations', 'workedExamples', 'teachingApproach', 'lessonSequence', 'curriculumComparison', 'examTechniques', 'structuredNotes', 'researchDate', 'status', 'visibility', 'ownerId', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidOptionalUrl(data, 'sourceUrl', 600)
+        && isValidOptionalUrl(data, 'normalizedUrl', 600)
+        && data.sourceType in ['youtube', 'webpage', 'manual_notes']
+        && isValidOptionalString(data, 'videoId', 20)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 240
+        && isValidOptionalString(data, 'channelOrAuthor', 160)
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
+        && data.educationLevel in ['Primary', 'Lower Secondary', 'Upper Secondary']
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 20
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 160
+        && data.transcriptAvailable is bool
+        && data.transcriptSource in ['auto_captions', 'manual_transcript', 'webpage_text', 'manual_notes', 'metadata_only']
+        && isValidOptionalString(data, 'limitationNote', 600)
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 2000
+        && isValidOptionalList(data, 'definitions', 20)
+        && isValidOptionalList(data, 'keyExplanations', 20)
+        && isValidOptionalList(data, 'workedExamples', 15)
+        && isValidOptionalString(data, 'teachingApproach', 1200)
+        && isValidOptionalList(data, 'lessonSequence', 15)
+        && isValidOptionalString(data, 'curriculumComparison', 1500)
+        && isValidOptionalList(data, 'examTechniques', 15)
+        && isValidOptionalString(data, 'structuredNotes', 12000)
+        && data.researchDate is string && data.researchDate.size() >= 4 && data.researchDate.size() <= 60
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.visibility in ['public', 'private']
+        && isValidId(data.ownerId)
+        && isValidOptionalString(data, 'reviewedBy', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Users (academic profile, no PII email)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -865,6 +918,61 @@ service cloud.firestore {
         )
         && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'classLevel', 'examType', 'paper', 'year', 'itemNumber', 'questionText', 'mainTopic', 'subtopics', 'competencies', 'commandWords', 'questionFormat', 'marks', 'expectedApproach', 'sourceDocument', 'sourcePage', 'sourceType', 'verificationStatus', 'visibility', 'updatedAt']);
       allow delete: if isValidId(mappingId) && isVerified() && (isAdmin() || isOwner(existing().ownerId));
+    }
+
+    // Per-student Adaptive Learning Profiles (private to owner + admin)
+    match /learningProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId)
+        && isValidLearningProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin())
+        && isValidLearningProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['classLevel', 'subjectsStudied', 'topicsUnderstood', 'topicsNeedingHelp', 'recentMistakes', 'topicStats', 'totalCorrect', 'totalIncorrect', 'sessionsCount', 'lastSubject', 'lastTopic', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerified() && (isOwner(userId) || isAdmin());
+    }
+
+    // Teacher/Admin Researched Educational Resources (supplementary RAG knowledge base)
+    match /researchedResources/{resourceId} {
+      allow get: if isValidId(resourceId) && isSignedIn() && (
+        (existing().status == 'approved' && existing().visibility == 'public')
+        || existing().ownerId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        (existing().status == 'approved' && existing().visibility == 'public')
+        || existing().ownerId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isValidId(resourceId) && isVerified()
+        && isValidResearchedResource(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isTeacherRole() && incoming().status == 'pending' && incoming().visibility == 'private')
+        );
+      allow update: if isValidId(resourceId) && isVerified()
+        && isValidResearchedResource(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(existing().ownerId)
+              && existing().status != 'approved'
+              && incoming().status in ['pending', 'rejected']
+              && incoming().visibility == 'private')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sourceUrl', 'normalizedUrl', 'sourceType', 'videoId', 'title', 'channelOrAuthor', 'subject', 'educationLevel', 'classLevel', 'topic', 'transcriptAvailable', 'transcriptSource', 'limitationNote', 'summary', 'definitions', 'keyExplanations', 'workedExamples', 'teachingApproach', 'lessonSequence', 'curriculumComparison', 'examTechniques', 'structuredNotes', 'researchDate', 'status', 'visibility', 'reviewedBy', 'updatedAt']);
+      allow delete: if isValidId(resourceId) && isVerified() && (isAdmin() || isOwner(existing().ownerId));
     }
   }
 }

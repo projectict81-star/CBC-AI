@@ -156,6 +156,11 @@ function AppShell() {
   } | null>(null);
 
   const [unebSeed, setUnebSeed] = useState<UnebMasterSeed | null>(null);
+  const [examSeed, setExamSeed] = useState<{
+    classLevel: string;
+    subject: string;
+    topic: string;
+  } | null>(null);
   const [studyHubTab, setStudyHubTab] = useState<StudyHubTab>('coach');
   const { online, pendingOps } = useOnlineStatus();
 
@@ -440,10 +445,13 @@ function AppShell() {
             )}
             {page === 'exam-simulator' && (
               <ExamSimulatorPage
+                seedExam={examSeed}
+                onClearSeed={() => setExamSeed(null)}
                 onOpenStudyHub={(t) => {
                   setStudyHubTab(t);
                   navigate('study-hub');
                 }}
+                onOpenTutor={(ctx) => navigate('student-ai', ctx)}
               />
             )}
             {page === 'study-hub' && (
@@ -461,6 +469,10 @@ function AppShell() {
                 tutorKind="student"
                 seedContext={tutorSeed}
                 onClearSeed={() => setTutorSeed(null)}
+                onOpenExamSimulator={(ctx) => {
+                  setExamSeed(ctx);
+                  navigate('exam-simulator');
+                }}
               />
             )}
             {page === 'math-tutor' && (
@@ -468,6 +480,10 @@ function AppShell() {
                 tutorKind="math"
                 seedContext={tutorSeed}
                 onClearSeed={() => setTutorSeed(null)}
+                onOpenExamSimulator={(ctx) => {
+                  setExamSeed(ctx);
+                  navigate('exam-simulator');
+                }}
               />
             )}
             {page === 'answering-coach' && (
@@ -506,7 +522,15 @@ function AppShell() {
             {page === 'my-progress' && (
               <ProgressPage onStartLearning={() => navigate('student-ai')} />
             )}
-            {page === 'resources' && <ResourcesPage />}
+            {page === 'resources' && (
+              <ResourcesPage
+                onTeachTopic={(ctx) => navigate('student-ai', ctx)}
+                onPracticeExam={(ctx) => {
+                  setExamSeed(ctx);
+                  navigate('exam-simulator');
+                }}
+              />
+            )}
             {page === 'profile' && (
               <ProfilePage
                 darkMode={darkMode}

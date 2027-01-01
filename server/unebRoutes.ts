@@ -10,6 +10,8 @@ import {
   buildTopicItemIntelligenceBlock,
   detectTopicItemQueryIntent,
 } from '../src/shared/examItemIndex.ts';
+import { getSubjectItemBlueprint } from '../src/shared/examSimulatorTypes.ts';
+import { buildResearchedResourcesPromptBlock } from '../src/shared/educationalResources.ts';
 
 export interface UnebRouteDeps {
   ai: GoogleGenAI;
@@ -84,27 +86,75 @@ const ExamGenerateSchema = z.object({
   topic: z.string().max(160).default('Mixed Syllabus'),
   examType: z.enum(['Full Paper', 'Topic Exam']).default('Topic Exam'),
   difficulty: z.enum(['Foundational', 'Standard CBC', 'Challenging']).default('Standard CBC'),
-  durationMinutes: z.number().int().min(10).max(180).default(45),
-  questionCount: z.number().int().min(3).max(10).default(5),
+  durationMinutes: z.number().int().min(15).max(180).default(45),
+  itemCount: z.number().int().min(1).max(6).optional(),
+  questionCount: z.number().int().min(1).max(10).optional(),
+  weakTopics: z.array(z.string().max(140)).max(8).default([]),
+  previousScenarios: z.array(z.string().max(200)).max(12).default([]),
+  researchedResources: z
+    .array(
+      z.object({
+        id: z.string().max(128),
+        title: z.string().max(240),
+        sourceUrl: z.string().max(600),
+        sourceType: z.enum(['youtube', 'webpage', 'manual_notes']),
+        subject: z.string().max(80),
+        classLevel: z.string().max(20),
+        topic: z.string().max(160),
+        channelOrAuthor: z.string().max(160).optional(),
+        transcriptAvailable: z.boolean(),
+        transcriptSource: z.enum([
+          'auto_captions',
+          'manual_transcript',
+          'webpage_text',
+          'manual_notes',
+          'metadata_only',
+        ]),
+        summary: z.string().max(700),
+        definitions: z.array(z.string().max(400)).max(8).default([]),
+        keyExplanations: z.array(z.string().max(500)).max(8).default([]),
+        workedExamples: z.array(z.string().max(800)).max(5).default([]),
+        teachingApproach: z.string().max(500).default(''),
+        examTechniques: z.array(z.string().max(400)).max(6).default([]),
+        structuredNotes: z.string().max(1500).default(''),
+      })
+    )
+    .max(3)
+    .default([]),
 });
 
 const ExamGradeSchema = z.object({
-  title: z.string().max(200),
+  title: z.string().max(220),
   classLevel: z.string().max(20),
   subject: z.string().max(80),
   topic: z.string().max(160).default('Mixed'),
   items: z
     .array(
       z.object({
-        number: z.number().int().min(1).max(40),
-        questionText: z.string().max(3000),
-        marks: z.number().int().min(1).max(40),
-        expectedGuide: z.string().max(3000).optional(),
-        studentAnswer: z.string().max(4000).default(''),
+        itemNumber: z.string().max(40),
+        section: z.string().max(80).default('Section A'),
+        scenarioTitle: z.string().max(220).default(''),
+        scenarioText: z.string().max(4500),
+        supportMaterial: z.string().max(3000).optional(),
+        topic: z.string().max(160).default('General'),
+        totalMarks: z.number().int().min(1).max(100),
+        subquestions: z
+          .array(
+            z.object({
+              label: z.string().max(20),
+              prompt: z.string().max(2000),
+              commandWord: z.string().max(40).default('EXPLAIN'),
+              marks: z.number().int().min(1).max(40),
+              expectedGuide: z.string().max(3000).default(''),
+              studentAnswer: z.string().max(4500).default(''),
+            })
+          )
+          .min(1)
+          .max(8),
       })
     )
     .min(1)
-    .max(20),
+    .max(8),
 });
 
 const FlashcardGenerateSchema = z.object({
@@ -407,7 +457,7 @@ CRITICAL ACCURACY & HONESTY RULES:
   });
 
   // =========================================================================
-  // PRIORITY 2: UNEB Examination Simulator — Generate Paper
+  // PRIORITY 2: UNEB Examination Simulator — Generate Complete Scenario Items
   // =========================================================================
   app.post('/api/exam-sim/generate', ...guardChain, async (req: Request, res: Response) => {
     const ac = bindClientAbort(req, res);
@@ -418,6 +468,8 @@ CRITICAL ACCURACY & HONESTY RULES:
       }
       if (!ensureApiKey(res)) return;
       const data = parsed.data;
+      const numItems = Math.max(1, Math.min(5, data.itemCount || data.questionCount || 2));
+      const blueprint = getSubjectItemBlueprint(data.subject);
       const subjectDirective = buildSubjectIntelligenceDirective({
         questionText: `${data.subject} ${data.topic} ${data.examType}`,
         selectedSubject: data.subject,
@@ -425,80 +477,172 @@ CRITICAL ACCURACY & HONESTY RULES:
         hasImages: false,
         includeWhyGoodAnswer: false,
       });
+      const resourceContext = buildResearchedResourcesPromptBlock(data.researchedResources);
+      const weakBlock =
+        data.weakTopics.length > 0
+          ? `PRIORITY WEAK TOPICS FROM STUDENT'S LEARNING PROFILE (incorporate naturally where relevant): ${data.weakTopics.join(', ')}`
+          : '';
+      const avoidBlock =
+        data.previousScenarios.length > 0
+          ? `AVOID REPEATING THESE PREVIOUS SCENARIO THEMES/TITLES: ${data.previousScenarios.join(' | ')}`
+          : '';
+      const uniqueSeed = `SessionSeed-${Date.now()}-${Math.floor(Math.random() * 9999)}`;
 
       const execResult = await executeWithResilience(ai, {
         routeLabel: 'exam-sim-generate',
         primaryModel: fastModel,
         fallbackModels: standardFallbacks,
-        timeoutMs: 38_000,
+        timeoutMs: 48_000,
         abortSignal: ac.signal,
         buildRequest: (model) => ({
           model,
-          input: `Generate a realistic Ugandan CBC practice examination paper:
+          input: `Generate an authentic, COMPLETE-ITEM Ugandan CBC practice examination paper (${uniqueSeed}):
 - Class: ${data.classLevel} (${data.educationLevel})
-- Subject: ${data.subject}
-- Scope: ${data.examType} (${data.topic})
+- Subject: ${data.subject} (${blueprint.paperStyle})
+- Paper Scope: ${data.examType} — Focus Topic(s): ${data.topic}
 - Difficulty: ${data.difficulty}
 - Duration: ${data.durationMinutes} minutes
-- Number of questions: ${data.questionCount}`,
-          system_instruction: `You are a Ugandan examination paper setter creating an ORIGINAL AI-generated practice paper aligned with NCDC CBC / NLSC format.
+- Number of COMPLETE Examination Items: ${numItems} (each item MUST contain 3 to 4 logically connected subquestions labeled "a", "b", "c", "d" — NOT disconnected one-liners!)
+- Target marks per item: approximately ${blueprint.defaultMarksPerItem} marks (each subquestion marks must sum cleanly to item.totalMarks, and item totals must sum cleanly to paper.totalMarks).
+
+${weakBlock}
+${avoidBlock}
+${resourceContext}`,
+          system_instruction: `You are a veteran Ugandan UNEB/CBC examination paper setter crafting an ORIGINAL AI-generated complete-item practice paper for ${data.classLevel} ${data.subject}.
 ${subjectDirective}
 
-RULES:
-- NEVER label the paper as an official UNEB past paper; set disclaimer clearly as "AI-generated practice examination — not an official UNEB paper."
-- Group items into realistic sections (e.g. Section A: Short / Structured / MCQ; Section B: Scenario-Based / Extended).
-- Include realistic Ugandan contexts (Kampala, Gulu, Mbarara, Mbale, Jinja, Soroti, Kabale, farming, markets, schools).
-- For MCQ items, include 4 clear options (A–D). For non-MCQ items, leave options as [].
-- Return strictly valid JSON matching the schema.`,
+SUBJECT-SPECIFIC COMPLETE-ITEM BLUEPRINT:
+- Scenario Style: ${blueprint.scenarioGuidance}
+- Subquestion Progression (connect ALL subquestions directly back to the item's scenario & data):
+${blueprint.subquestionPattern.map((p) => `  * ${p}`).join('\n')}
+
+CRITICAL QUALITY & HONESTY RULES:
+1. NEVER label the paper as an official UNEB past paper. Set disclaimer strictly to: "AI-generated practice examination — NOT an official UNEB paper."
+2. Every item MUST have:
+   - itemNumber ("Item 1", "Item 2", ...)
+   - section ("Section A" or "Section B")
+   - scenarioTitle (distinctive, realistic Ugandan title)
+   - scenarioText (rich 100–220 word real-life problem, experiment, source extract, reading passage, or moral dilemma with concrete Ugandan names/locations/numbers/evidence)
+   - supportMaterial (optional compact Markdown table, data observations, formula values, or source quote when appropriate; "" if not needed)
+   - competencyFocus (concise CBC competency being assessed)
+   - topic (specific curriculum topic tested)
+   - subquestions[] with 3–4 connected parts (label: "a", "b", "c", "d") where EVERY subquestion uses the scenario data and builds logically on the situation!
+3. Double-check ALL numerical values, units, chemical equations, biological mechanisms, historical dates, geographical figures, and mathematical solutions inside expectedGuide so calculations are 100% consistent and accurate.
+4. Keep instructions authentic to a Ugandan examination cover sheet (candidate instructions, show working clearly, answer all items, time discipline, units).
+5. Return strictly valid JSON matching the schema.`,
           response_format: {
             type: 'text',
             mime_type: 'application/json',
             schema: {
-                type: 'object',
-                properties: {
-                  title: { type: 'string' },
-                  disclaimer: { type: 'string' },
-                  instructions: { type: 'array', items: { type: 'string' } },
-                  totalMarks: { type: 'integer' },
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                disclaimer: { type: 'string' },
+                instructions: { type: 'array', items: { type: 'string' } },
+                totalMarks: { type: 'integer' },
+                items: {
+                  type: 'array',
                   items: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        number: { type: 'integer' },
-                        section: { type: 'string' },
-                        questionType: { type: 'string' },
-                        commandWord: { type: 'string' },
-                        marks: { type: 'integer' },
-                        questionText: { type: 'string' },
-                        options: { type: 'array', items: { type: 'string' } },
-                        expectedGuide: { type: 'string' },
+                    type: 'object',
+                    properties: {
+                      itemNumber: { type: 'string' },
+                      section: { type: 'string' },
+                      scenarioTitle: { type: 'string' },
+                      scenarioText: { type: 'string' },
+                      supportMaterial: { type: 'string' },
+                      competencyFocus: { type: 'string' },
+                      topic: { type: 'string' },
+                      totalMarks: { type: 'integer' },
+                      subquestions: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            label: { type: 'string' },
+                            prompt: { type: 'string' },
+                            commandWord: { type: 'string' },
+                            marks: { type: 'integer' },
+                            expectedGuide: { type: 'string' },
+                            answerHint: { type: 'string' },
+                          },
+                          required: ['label', 'prompt', 'commandWord', 'marks', 'expectedGuide'],
+                        },
                       },
-                      required: [
-                        'number',
-                        'section',
-                        'questionType',
-                        'commandWord',
-                        'marks',
-                        'questionText',
-                        'options',
-                        'expectedGuide',
-                      ],
                     },
+                    required: [
+                      'itemNumber',
+                      'section',
+                      'scenarioTitle',
+                      'scenarioText',
+                      'competencyFocus',
+                      'topic',
+                      'totalMarks',
+                      'subquestions',
+                    ],
                   },
                 },
-                required: ['title', 'disclaimer', 'instructions', 'totalMarks', 'items'],
               },
+              required: ['title', 'disclaimer', 'instructions', 'totalMarks', 'items'],
             },
-          generation_config: { thinking_level: model === fastModel ? 'low' : 'minimal' },
+          },
+          generation_config: { thinking_level: model === fastModel ? 'medium' : 'minimal' },
           store: false,
         }),
       });
 
-      const paper = parseJsonSafe(execResult.interaction.output_text, null);
-      if (!paper) {
-        return res.status(502).json({ error: 'Could not generate a structured exam paper. Please retry.' });
+      const rawPaper = parseJsonSafe<Record<string, any> | null>(execResult.interaction.output_text, null);
+      if (!rawPaper || !Array.isArray(rawPaper.items) || rawPaper.items.length === 0) {
+        return res.status(502).json({ error: 'Could not generate a complete-item exam paper. Please retry.' });
       }
+
+      // Normalize marks arithmetically so item & paper totals are always 100% consistent
+      const normalizedItems = rawPaper.items.map((it: any, idx: number) => {
+        const subqs = Array.isArray(it.subquestions)
+          ? it.subquestions.slice(0, 6).map((sq: any, sIdx: number) => ({
+              label: String(sq.label || String.fromCharCode(97 + sIdx)).replace(/[()]/g, '').trim() || String.fromCharCode(97 + sIdx),
+              prompt: String(sq.prompt || '').trim(),
+              commandWord: String(sq.commandWord || 'EXPLAIN').toUpperCase().trim().slice(0, 30),
+              marks: Math.max(1, Math.min(25, Math.round(Number(sq.marks) || 4))),
+              expectedGuide: String(sq.expectedGuide || '').trim(),
+              answerHint: sq.answerHint ? String(sq.answerHint).trim() : '',
+            }))
+          : [];
+        const itemTotal = subqs.reduce((s: number, sq: any) => s + sq.marks, 0) || 10;
+        return {
+          itemNumber: String(it.itemNumber || `Item ${idx + 1}`).trim(),
+          section: String(it.section || (idx === 0 ? 'Section A' : 'Section B')).trim(),
+          scenarioTitle: String(it.scenarioTitle || `Scenario ${idx + 1}`).trim(),
+          scenarioText: String(it.scenarioText || '').trim(),
+          supportMaterial: it.supportMaterial ? String(it.supportMaterial).trim() : '',
+          competencyFocus: String(it.competencyFocus || 'Application of curriculum concepts').trim(),
+          topic: String(it.topic || data.topic || data.subject).trim(),
+          totalMarks: itemTotal,
+          subquestions: subqs,
+        };
+      });
+      const grandTotal = normalizedItems.reduce((s: number, it: any) => s + it.totalMarks, 0);
+
+      const paper = {
+        paperId: `paper_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+        title: String(rawPaper.title || `${data.classLevel} ${data.subject} Practice Examination`).trim(),
+        subject: data.subject,
+        educationLevel: data.educationLevel,
+        classLevel: data.classLevel,
+        durationMinutes: data.durationMinutes,
+        totalMarks: grandTotal,
+        instructions:
+          Array.isArray(rawPaper.instructions) && rawPaper.instructions.length > 0
+            ? rawPaper.instructions.map(String)
+            : [
+                'Attempt all items in the spaces provided.',
+                'Read each scenario and supporting data carefully before answering its subquestions.',
+                'For calculations, show every clear step and state correct SI units.',
+                'This is an AI-generated practice paper designed to mirror Ugandan CBC/UNEB item structure.',
+              ],
+        disclaimer: 'AI-generated practice examination — NOT an official UNEB paper.',
+        items: normalizedItems,
+      };
+
       return res.json({ paper, modelUsed: execResult.modelUsed });
     } catch (err) {
       return sendClassifiedError(res, err);
@@ -506,7 +650,7 @@ RULES:
   });
 
   // =========================================================================
-  // PRIORITY 2: AI Examiner — Grade Exam Attempt
+  // PRIORITY 2: AI Examiner — Per-Subquestion Marking & Feedback
   // =========================================================================
   app.post('/api/exam-sim/grade', ...guardChain, async (req: Request, res: Response) => {
     const ac = bindClientAbort(req, res);
@@ -517,91 +661,213 @@ RULES:
       }
       if (!ensureApiKey(res)) return;
       const data = parsed.data;
-      const totalMarks = data.items.reduce((sum, i) => sum + i.marks, 0);
+      const grandTotal = data.items.reduce(
+        (sum, item) => sum + item.subquestions.reduce((s, sq) => s + sq.marks, 0),
+        0
+      );
 
       const formatted = data.items
-        .map(
-          (i) =>
-            `Q${i.number} (${i.marks} marks): ${i.questionText}\nExpected Guide: ${i.expectedGuide || 'Use standard CBC rubric'}\nStudent Answer: ${i.studentAnswer.trim() || '[NO ANSWER PROVIDED]'}`
-        )
-        .join('\n\n---\n\n');
+        .map((item) => {
+          const subs = item.subquestions
+            .map(
+              (sq) =>
+                `  (${sq.label}) [${sq.commandWord} | ${sq.marks} marks]: ${sq.prompt}
+      Expected Guide: ${sq.expectedGuide || 'Use sound Ugandan CBC rubric'}
+      Student Answer: ${sq.studentAnswer.trim() || '[BLANK — NO ANSWER PROVIDED]'}`
+            )
+            .join('\n\n');
+          return `=== ${item.itemNumber}: ${item.scenarioTitle} (Topic: ${item.topic}) ===
+Scenario: ${item.scenarioText}
+${item.supportMaterial ? `Support Data:\n${item.supportMaterial}\n` : ''}
+Subquestions & Responses:
+${subs}`;
+        })
+        .join('\n\n====================================\n\n');
 
       const execResult = await executeWithResilience(ai, {
         routeLabel: 'exam-sim-grade',
         primaryModel: fastModel,
         fallbackModels: standardFallbacks,
-        timeoutMs: 42_000,
+        timeoutMs: 52_000,
         abortSignal: ac.signal,
         buildRequest: (model) => ({
           model,
-          input: `Evaluate this ${data.classLevel} ${data.subject} practice exam (${data.title}, total ${totalMarks} marks):\n\n${formatted}`,
-          system_instruction: `You are an honest, constructive AI Examiner trained on Uganda's Competence-Based Curriculum.
-IMPORTANT: Clearly label marks as ESTIMATED AI-GENERATED marks (NOT official UNEB marks).
-Score blank answers strictly as 0. Reward accurate reasoning, subject terminology, command-word alignment, and units.
-For every question, explicitly identify correct points, missing points, irrelevant/repeated points, an improved exam-style answer, and concise revision advice.
-Return valid JSON matching the schema.`,
+          input: `Mark this COMPLETE-ITEM ${data.classLevel} ${data.subject} practice examination (${data.title}, total ${grandTotal} marks). Score EVERY subquestion individually.\n\n${formatted}`,
+          system_instruction: `You are an honest, encouraging AI Examiner marking a Ugandan CBC practice examination.
+
+CRITICAL MARKING RULES:
+1. Clearly state that ALL scores are ESTIMATED AI-GENERATED marks — NOT official UNEB marks.
+2. Score blank answers strictly as 0.
+3. Award partial credit fairly for correct method, reasoning, intermediate calculation, accurate terminology, and correct units even when a final step has an error.
+4. For EVERY subquestion of EVERY item, return:
+   - itemNumber (exact match, e.g., "Item 1")
+   - label (exact match, e.g., "a")
+   - marks (exact integer)
+   - estimatedScore (0 to marks, half-marks allowed if helpful)
+   - correctPoints[] (what the learner got right)
+   - missingPoints[] (key points, units, or reasoning missing)
+   - mistakeExplanation (clear explanation of the exact error/misconception, or "" if fully correct)
+   - workedModelAnswer (clear, step-by-step model response/working in Markdown/LaTeX)
+   - feedback (warm, actionable teacher note)
+   - topic (exact topic label)
+5. Identify weakTopics (topics scoring below 65%), strongTopics (70%+), and concise revisionRecommendations.
+6. Return strictly valid JSON matching the schema.`,
           response_format: {
             type: 'text',
             mime_type: 'application/json',
             schema: {
-                type: 'object',
-                properties: {
-                  disclaimer: { type: 'string' },
-                  estimatedScore: { type: 'number' },
-                  totalMarks: { type: 'integer' },
-                  percentage: { type: 'number' },
-                  reviewSummary: { type: 'string' },
-                  weakAreas: { type: 'array', items: { type: 'string' } },
-                  revisionAdvice: { type: 'string' },
-                  itemResults: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        number: { type: 'integer' },
-                        marks: { type: 'integer' },
-                        estimatedScore: { type: 'number' },
-                        correctPoints: { type: 'array', items: { type: 'string' } },
-                        missingPoints: { type: 'array', items: { type: 'string' } },
-                        irrelevantOrRepeated: { type: 'array', items: { type: 'string' } },
-                        improvedAnswer: { type: 'string' },
-                        feedback: { type: 'string' },
+              type: 'object',
+              properties: {
+                disclaimer: { type: 'string' },
+                overallSummary: { type: 'string' },
+                weakTopics: { type: 'array', items: { type: 'string' } },
+                strongTopics: { type: 'array', items: { type: 'string' } },
+                revisionRecommendations: { type: 'array', items: { type: 'string' } },
+                itemResults: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      itemNumber: { type: 'string' },
+                      topic: { type: 'string' },
+                      scenarioTitle: { type: 'string' },
+                      itemFeedback: { type: 'string' },
+                      subquestionResults: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            label: { type: 'string' },
+                            marks: { type: 'integer' },
+                            estimatedScore: { type: 'number' },
+                            correctPoints: { type: 'array', items: { type: 'string' } },
+                            missingPoints: { type: 'array', items: { type: 'string' } },
+                            mistakeExplanation: { type: 'string' },
+                            workedModelAnswer: { type: 'string' },
+                            feedback: { type: 'string' },
+                          },
+                          required: [
+                            'label',
+                            'marks',
+                            'estimatedScore',
+                            'correctPoints',
+                            'missingPoints',
+                            'mistakeExplanation',
+                            'workedModelAnswer',
+                            'feedback',
+                          ],
+                        },
                       },
-                      required: [
-                        'number',
-                        'marks',
-                        'estimatedScore',
-                        'correctPoints',
-                        'missingPoints',
-                        'irrelevantOrRepeated',
-                        'improvedAnswer',
-                        'feedback',
-                      ],
                     },
+                    required: ['itemNumber', 'topic', 'scenarioTitle', 'itemFeedback', 'subquestionResults'],
                   },
                 },
-                required: [
-                  'disclaimer',
-                  'estimatedScore',
-                  'totalMarks',
-                  'percentage',
-                  'reviewSummary',
-                  'weakAreas',
-                  'revisionAdvice',
-                  'itemResults',
-                ],
               },
+              required: [
+                'disclaimer',
+                'overallSummary',
+                'weakTopics',
+                'strongTopics',
+                'revisionRecommendations',
+                'itemResults',
+              ],
             },
-          generation_config: { thinking_level: model === fastModel ? 'low' : 'minimal' },
+          },
+          generation_config: { thinking_level: model === fastModel ? 'medium' : 'minimal' },
           store: false,
         }),
       });
 
-      const result = parseJsonSafe<Record<string, unknown>>(execResult.interaction.output_text, {});
-      if (!result || !Array.isArray(result.itemResults)) {
+      const raw = parseJsonSafe<Record<string, any>>(execResult.interaction.output_text, {});
+      if (!raw || !Array.isArray(raw.itemResults)) {
         return res.status(502).json({ error: 'Could not evaluate exam submission. Please retry.' });
       }
-      return res.json({ result, modelUsed: execResult.modelUsed });
+
+      // Compute exact server-verified rolled-up scores from submitted marks
+      let totalEstimated = 0;
+      const itemResults = data.items.map((submittedItem) => {
+        const matchedItem =
+          raw.itemResults.find((r: any) => String(r.itemNumber).trim().toLowerCase() === submittedItem.itemNumber.trim().toLowerCase()) ||
+          raw.itemResults[data.items.indexOf(submittedItem)] ||
+          {};
+        const aiSubs = Array.isArray(matchedItem.subquestionResults) ? matchedItem.subquestionResults : [];
+        let itemScore = 0;
+        let itemMarks = 0;
+
+        const subquestionResults = submittedItem.subquestions.map((sub) => {
+          const matchedSub =
+            aiSubs.find((s: any) => String(s.label).replace(/[()]/g, '').trim().toLowerCase() === sub.label.trim().toLowerCase()) ||
+            {};
+          const blank = !sub.studentAnswer.trim();
+          const boundedScore = blank
+            ? 0
+            : Math.max(0, Math.min(sub.marks, Number(matchedSub.estimatedScore) || 0));
+          const roundedScore = Math.round(boundedScore * 2) / 2;
+          itemScore += roundedScore;
+          itemMarks += sub.marks;
+          return {
+            itemNumber: submittedItem.itemNumber,
+            label: sub.label,
+            marks: sub.marks,
+            estimatedScore: roundedScore,
+            correctPoints: Array.isArray(matchedSub.correctPoints) ? matchedSub.correctPoints.map(String) : [],
+            missingPoints: Array.isArray(matchedSub.missingPoints)
+              ? matchedSub.missingPoints.map(String)
+              : blank
+                ? ['No answer submitted for this subquestion.']
+                : [],
+            mistakeExplanation: blank
+              ? 'This subquestion was left blank.'
+              : String(matchedSub.mistakeExplanation || '').trim(),
+            workedModelAnswer: String(matchedSub.workedModelAnswer || sub.expectedGuide || '').trim(),
+            feedback: blank
+              ? 'Attempt every subquestion in future papers to earn partial credit.'
+              : String(matchedSub.feedback || '').trim(),
+            topic: submittedItem.topic,
+          };
+        });
+
+        totalEstimated += itemScore;
+        return {
+          itemNumber: submittedItem.itemNumber,
+          topic: submittedItem.topic,
+          scenarioTitle: submittedItem.scenarioTitle,
+          totalMarks: itemMarks,
+          estimatedScore: Math.round(itemScore * 2) / 2,
+          itemFeedback: String(matchedItem.itemFeedback || '').trim(),
+          subquestionResults,
+        };
+      });
+
+      const pct = grandTotal > 0 ? Math.round((totalEstimated / grandTotal) * 100) : 0;
+      const gradeBand =
+        pct >= 80
+          ? 'Exceptional (A)'
+          : pct >= 65
+            ? 'Proficient (B)'
+            : pct >= 50
+              ? 'Developing (C)'
+              : pct >= 35
+                ? 'Basic (D)'
+                : 'Needs Support (E)';
+
+      return res.json({
+        result: {
+          disclaimer: 'Estimated AI-generated marks for practice guidance ONLY — NOT official UNEB marks.',
+          totalEstimatedScore: Math.round(totalEstimated * 2) / 2,
+          totalMarks: grandTotal,
+          percentage: pct,
+          overallGradeBand: gradeBand,
+          overallSummary: String(raw.overallSummary || '').trim(),
+          weakTopics: Array.isArray(raw.weakTopics) ? raw.weakTopics.map(String).slice(0, 8) : [],
+          strongTopics: Array.isArray(raw.strongTopics) ? raw.strongTopics.map(String).slice(0, 8) : [],
+          revisionRecommendations: Array.isArray(raw.revisionRecommendations)
+            ? raw.revisionRecommendations.map(String).slice(0, 6)
+            : [],
+          itemResults,
+        },
+        modelUsed: execResult.modelUsed,
+      });
     } catch (err) {
       return sendClassifiedError(res, err);
     }

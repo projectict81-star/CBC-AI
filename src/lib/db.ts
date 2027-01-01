@@ -38,6 +38,19 @@ import type {
 } from '../shared/examItemIndex';
 import { BUNDLED_SAMPLE_EXAM_ITEMS } from '../shared/examItemIndex';
 import { readOffline, writeOffline } from './offlineStore';
+import {
+  applyLearningInteraction,
+  createEmptyLearningProfile,
+  type LearningInteractionUpdate,
+  type StudentLearningProfile,
+} from '../shared/learningProfile';
+import {
+  normalizeResearchUrl,
+  type ResearchedResourceRecord,
+  type ResearchedSourceType,
+  type ResearchedStatus,
+  type ResearchedTranscriptSource,
+} from '../shared/educationalResources';
 
 export interface UserProfileRecord {
   uid: string;
@@ -2134,6 +2147,347 @@ export async function deleteExamItemMapping(id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `examItemMappings/${id}`);
   }
 }
+
+// =========================================================================
+// PER-STUDENT ADAPTIVE LEARNING PROFILES
+// =========================================================================
+
+function timestampToIso(value: unknown): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === 'string') return value;
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (typeof value === 'object' && value !== null && 'toDate' in value) {
+    const fn = (value as { toDate?: () => Date }).toDate;
+    if (typeof fn === 'function') {
+      try {
+        return fn.call(value).toISOString();
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+function mapLearningProfileDoc(userId: string, data: Record<string, unknown>): StudentLearningProfile {
+  return {
+    userId,
+    classLevel: typeof data.classLevel === 'string' ? data.classLevel : 'S1',
+    subjectsStudied: Array.isArray(data.subjectsStudied) ? data.subjectsStudied.map(String) : [],
+    topicsUnderstood: Array.isArray(data.topicsUnderstood) ? data.topicsUnderstood.map(String) : [],
+    topicsNeedingHelp: Array.isArray(data.topicsNeedingHelp) ? data.topicsNeedingHelp.map(String) : [],
+    recentMistakes: Array.isArray(data.recentMistakes) ? data.recentMistakes.map(String) : [],
+    topicStats: Array.isArray(data.topicStats) ? (data.topicStats as StudentLearningProfile['topicStats']) : [],
+    totalCorrect: typeof data.totalCorrect === 'number' ? data.totalCorrect : 0,
+    totalIncorrect: typeof data.totalIncorrect === 'number' ? data.totalIncorrect : 0,
+    sessionsCount: typeof data.sessionsCount === 'number' ? data.sessionsCount : 0,
+    lastSubject: typeof data.lastSubject === 'string' ? data.lastSubject : undefined,
+    lastTopic: typeof data.lastTopic === 'string' ? data.lastTopic : undefined,
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt),
+  };
+}
+
+export async function getLearningProfile(userId: string): Promise<StudentLearningProfile> {
+  const path = `learningProfiles/${userId}`;
+  try {
+    const snap = await getDoc(doc(db, 'learningProfiles', userId));
+    if (snap.exists()) {
+      const mapped = mapLearningProfileDoc(userId, snap.data() as Record<string, unknown>);
+      writeOffline('learning_profile', mapped);
+      return mapped;
+    }
+    const cached = readOffline<StudentLearningProfile | null>('learning_profile', null);
+    if (cached && cached.userId === userId) return cached;
+    return createEmptyLearningProfile(userId);
+  } catch (error) {
+    const cached = readOffline<StudentLearningProfile | null>('learning_profile', null);
+    if (cached && cached.userId === userId) return cached;
+    console.warn(`Learning profile read fallback for ${path}:`, error);
+    return createEmptyLearningProfile(userId);
+  }
+}
+
+export async function saveLearningProfile(
+  profile: StudentLearningProfile
+): Promise<StudentLearningProfile> {
+  const path = `learningProfiles/${profile.userId}`;
+  writeOffline('learning_profile', profile);
+  try {
+    const ref = doc(db, 'learningProfiles', profile.userId);
+    const existingSnap = await getDoc(ref);
+    const cleanStats = (profile.topicStats || []).slice(0, 35).map((s) => ({
+      subject: clip(s.subject, 80),
+      classLevel: clip(s.classLevel, 20),
+      topic: clip(s.topic, 120),
+      status: s.status === 'understood' || s.status === 'needs_support' ? s.status : 'studied',
+      correctCount: Math.max(0, Math.min(999, Math.round(s.correctCount || 0))),
+      incorrectCount: Math.max(0, Math.min(999, Math.round(s.incorrectCount || 0))),
+      ...(s.lastMistakeNote ? { lastMistakeNote: clip(s.lastMistakeNote, 240) } : {}),
+      lastPracticedAt: clip(s.lastPracticedAt || new Date().toISOString(), 60),
+    }));
+
+    const payload: Record<string, unknown> = {
+      userId: profile.userId,
+      classLevel: clip(profile.classLevel || 'S1', 20),
+      subjectsStudied: (profile.subjectsStudied || []).map((s) => clip(s, 80)).filter(Boolean).slice(0, 20),
+      topicsUnderstood: (profile.topicsUnderstood || []).map((s) => clip(s, 140)).filter(Boolean).slice(0, 30),
+      topicsNeedingHelp: (profile.topicsNeedingHelp || []).map((s) => clip(s, 140)).filter(Boolean).slice(0, 30),
+      recentMistakes: (profile.recentMistakes || []).map((s) => clip(s, 220)).filter(Boolean).slice(0, 20),
+      topicStats: cleanStats,
+      totalCorrect: Math.max(0, Math.min(99999, Math.round(profile.totalCorrect || 0))),
+      totalIncorrect: Math.max(0, Math.min(99999, Math.round(profile.totalIncorrect || 0))),
+      sessionsCount: Math.max(0, Math.min(99999, Math.round(profile.sessionsCount || 0))),
+      updatedAt: serverTimestamp(),
+    };
+    if (profile.lastSubject) payload.lastSubject = clip(profile.lastSubject, 80);
+    if (profile.lastTopic) payload.lastTopic = clip(profile.lastTopic, 120);
+
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        classLevel: payload.classLevel,
+        subjectsStudied: payload.subjectsStudied,
+        topicsUnderstood: payload.topicsUnderstood,
+        topicsNeedingHelp: payload.topicsNeedingHelp,
+        recentMistakes: payload.recentMistakes,
+        topicStats: payload.topicStats,
+        totalCorrect: payload.totalCorrect,
+        totalIncorrect: payload.totalIncorrect,
+        sessionsCount: payload.sessionsCount,
+        ...(profile.lastSubject ? { lastSubject: payload.lastSubject } : {}),
+        ...(profile.lastTopic ? { lastTopic: payload.lastTopic } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return profile;
+  } catch (error) {
+    console.warn(`Learning profile save deferred offline for ${path}:`, error);
+    return profile;
+  }
+}
+
+export async function recordLearningInteraction(
+  userId: string,
+  current: StudentLearningProfile | null,
+  update: LearningInteractionUpdate
+): Promise<StudentLearningProfile> {
+  const next = applyLearningInteraction(current, userId, update);
+  return saveLearningProfile(next);
+}
+
+// =========================================================================
+// RESEARCHED EDUCATIONAL RESOURCES (YouTube / Web URLs -> AI Knowledge Base)
+// =========================================================================
+
+function mapResearchedResourceDoc(id: string, data: Record<string, unknown>): ResearchedResourceRecord {
+  return {
+    id,
+    sourceUrl: typeof data.sourceUrl === 'string' ? data.sourceUrl : '',
+    normalizedUrl: typeof data.normalizedUrl === 'string' ? data.normalizedUrl : '',
+    sourceType:
+      data.sourceType === 'youtube' || data.sourceType === 'webpage' || data.sourceType === 'manual_notes'
+        ? (data.sourceType as ResearchedSourceType)
+        : 'webpage',
+    videoId: typeof data.videoId === 'string' ? data.videoId : undefined,
+    title: typeof data.title === 'string' ? data.title : 'Untitled Resource',
+    channelOrAuthor: typeof data.channelOrAuthor === 'string' ? data.channelOrAuthor : undefined,
+    subject: typeof data.subject === 'string' ? data.subject : 'General',
+    educationLevel:
+      data.educationLevel === 'Primary' ||
+      data.educationLevel === 'Lower Secondary' ||
+      data.educationLevel === 'Upper Secondary'
+        ? data.educationLevel
+        : 'Lower Secondary',
+    classLevel: typeof data.classLevel === 'string' ? data.classLevel : 'S3',
+    topic: typeof data.topic === 'string' ? data.topic : 'General',
+    transcriptAvailable: Boolean(data.transcriptAvailable),
+    transcriptSource:
+      data.transcriptSource === 'auto_captions' ||
+      data.transcriptSource === 'manual_transcript' ||
+      data.transcriptSource === 'webpage_text' ||
+      data.transcriptSource === 'manual_notes' ||
+      data.transcriptSource === 'metadata_only'
+        ? (data.transcriptSource as ResearchedTranscriptSource)
+        : 'metadata_only',
+    limitationNote: typeof data.limitationNote === 'string' ? data.limitationNote : undefined,
+    summary: typeof data.summary === 'string' ? data.summary : '',
+    definitions: Array.isArray(data.definitions) ? data.definitions.map(String) : [],
+    keyExplanations: Array.isArray(data.keyExplanations) ? data.keyExplanations.map(String) : [],
+    workedExamples: Array.isArray(data.workedExamples) ? data.workedExamples.map(String) : [],
+    teachingApproach: typeof data.teachingApproach === 'string' ? data.teachingApproach : '',
+    lessonSequence: Array.isArray(data.lessonSequence) ? data.lessonSequence.map(String) : [],
+    curriculumComparison: typeof data.curriculumComparison === 'string' ? data.curriculumComparison : '',
+    examTechniques: Array.isArray(data.examTechniques) ? data.examTechniques.map(String) : [],
+    structuredNotes: typeof data.structuredNotes === 'string' ? data.structuredNotes : '',
+    researchDate: typeof data.researchDate === 'string' ? data.researchDate : '',
+    status:
+      data.status === 'approved' || data.status === 'rejected' || data.status === 'pending'
+        ? (data.status as ResearchedStatus)
+        : 'pending',
+    visibility: data.visibility === 'public' ? 'public' : 'private',
+    ownerId: typeof data.ownerId === 'string' ? data.ownerId : '',
+    reviewedBy: typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt),
+  };
+}
+
+export async function listApprovedResearchedResources(): Promise<ResearchedResourceRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'researchedResources'),
+      where('status', '==', 'approved'),
+      where('visibility', '==', 'public'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const rows = snap.docs.map((d) => mapResearchedResourceDoc(d.id, d.data() as Record<string, unknown>));
+    rows.sort((a, b) => (b.researchDate || '').localeCompare(a.researchDate || ''));
+    writeOffline('researched_resources', rows);
+    return rows;
+  } catch (error) {
+    console.warn('Using cached researched resources:', error);
+    return readOffline<ResearchedResourceRecord[]>('researched_resources', []);
+  }
+}
+
+export async function listResearchedResourcesForReview(
+  uid: string,
+  isAdmin: boolean
+): Promise<ResearchedResourceRecord[]> {
+  try {
+    const colRef = collection(db, 'researchedResources');
+    if (isAdmin) {
+      const snap = await getDocs(query(colRef, limit(150)));
+      const rows = snap.docs.map((d) => mapResearchedResourceDoc(d.id, d.data() as Record<string, unknown>));
+      rows.sort((a, b) => (b.researchDate || '').localeCompare(a.researchDate || ''));
+      return rows;
+    }
+    const [approvedSnap, mineSnap] = await Promise.all([
+      getDocs(query(colRef, where('status', '==', 'approved'), where('visibility', '==', 'public'), limit(100))),
+      getDocs(query(colRef, where('ownerId', '==', uid), limit(80))),
+    ]);
+    const byId = new Map<string, ResearchedResourceRecord>();
+    for (const d of approvedSnap.docs) {
+      byId.set(d.id, mapResearchedResourceDoc(d.id, d.data() as Record<string, unknown>));
+    }
+    for (const d of mineSnap.docs) {
+      byId.set(d.id, mapResearchedResourceDoc(d.id, d.data() as Record<string, unknown>));
+    }
+    return Array.from(byId.values()).sort((a, b) => (b.researchDate || '').localeCompare(a.researchDate || ''));
+  } catch (error) {
+    console.warn('Fallback loading researched resources for review:', error);
+    return readOffline<ResearchedResourceRecord[]>('researched_resources', []);
+  }
+}
+
+export async function saveResearchedResource(
+  uid: string,
+  input: Omit<ResearchedResourceRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt' | 'normalizedUrl'>,
+  isAdmin: boolean
+): Promise<string> {
+  const id = generateSafeId('res');
+  const path = `researchedResources/${id}`;
+  try {
+    const normalized = normalizeResearchUrl(input.sourceUrl || 'https://ncdc.go.ug/');
+    const safeUrl = safeExternalUrl(input.sourceUrl || 'https://ncdc.go.ug/') || 'https://ncdc.go.ug/';
+    const status: ResearchedStatus = isAdmin ? input.status : 'pending';
+    const visibility: 'public' | 'private' = isAdmin && status === 'approved' ? 'public' : 'private';
+
+    const payload: Record<string, unknown> = {
+      sourceUrl: clip(safeUrl, 600),
+      normalizedUrl: clip(safeExternalUrl(normalized) || safeUrl, 600),
+      sourceType: input.sourceType,
+      title: clip(input.title, 240),
+      subject: clip(input.subject, 80),
+      educationLevel: input.educationLevel,
+      classLevel: clip(input.classLevel, 20),
+      topic: clip(input.topic, 160),
+      transcriptAvailable: Boolean(input.transcriptAvailable),
+      transcriptSource: input.transcriptSource,
+      summary: clip(input.summary, 2000),
+      definitions: (input.definitions || []).map((s) => clip(s, 400)).filter(Boolean).slice(0, 20),
+      keyExplanations: (input.keyExplanations || []).map((s) => clip(s, 500)).filter(Boolean).slice(0, 20),
+      workedExamples: (input.workedExamples || []).map((s) => clip(s, 800)).filter(Boolean).slice(0, 15),
+      teachingApproach: clip(input.teachingApproach || '', 1200),
+      lessonSequence: (input.lessonSequence || []).map((s) => clip(s, 300)).filter(Boolean).slice(0, 15),
+      curriculumComparison: clip(input.curriculumComparison || '', 1500),
+      examTechniques: (input.examTechniques || []).map((s) => clip(s, 400)).filter(Boolean).slice(0, 15),
+      structuredNotes: clip(input.structuredNotes || '', 12000),
+      researchDate: clip(input.researchDate || new Date().toISOString(), 60),
+      status,
+      visibility,
+      ownerId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (input.videoId?.trim()) payload.videoId = clip(input.videoId, 20);
+    if (input.channelOrAuthor?.trim()) payload.channelOrAuthor = clip(input.channelOrAuthor, 160);
+    if (input.limitationNote?.trim()) payload.limitationNote = clip(input.limitationNote, 600);
+    if (isAdmin && status !== 'pending') payload.reviewedBy = uid;
+
+    await setDoc(doc(db, 'researchedResources', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateResearchedResource(
+  id: string,
+  patch: Partial<Omit<ResearchedResourceRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `researchedResources/${id}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.title !== undefined) payload.title = clip(patch.title, 240);
+    if (patch.subject !== undefined) payload.subject = clip(patch.subject, 80);
+    if (patch.educationLevel !== undefined) payload.educationLevel = patch.educationLevel;
+    if (patch.classLevel !== undefined) payload.classLevel = clip(patch.classLevel, 20);
+    if (patch.topic !== undefined) payload.topic = clip(patch.topic, 160);
+    if (patch.summary !== undefined) payload.summary = clip(patch.summary, 2000);
+    if (patch.definitions !== undefined) {
+      payload.definitions = patch.definitions.map((s) => clip(s, 400)).filter(Boolean).slice(0, 20);
+    }
+    if (patch.keyExplanations !== undefined) {
+      payload.keyExplanations = patch.keyExplanations.map((s) => clip(s, 500)).filter(Boolean).slice(0, 20);
+    }
+    if (patch.workedExamples !== undefined) {
+      payload.workedExamples = patch.workedExamples.map((s) => clip(s, 800)).filter(Boolean).slice(0, 15);
+    }
+    if (patch.teachingApproach !== undefined) payload.teachingApproach = clip(patch.teachingApproach, 1200);
+    if (patch.lessonSequence !== undefined) {
+      payload.lessonSequence = patch.lessonSequence.map((s) => clip(s, 300)).filter(Boolean).slice(0, 15);
+    }
+    if (patch.curriculumComparison !== undefined) {
+      payload.curriculumComparison = clip(patch.curriculumComparison, 1500);
+    }
+    if (patch.examTechniques !== undefined) {
+      payload.examTechniques = patch.examTechniques.map((s) => clip(s, 400)).filter(Boolean).slice(0, 15);
+    }
+    if (patch.structuredNotes !== undefined) payload.structuredNotes = clip(patch.structuredNotes, 12000);
+    if (patch.status !== undefined) payload.status = patch.status;
+    if (patch.visibility !== undefined) payload.visibility = patch.visibility;
+    if (patch.reviewedBy !== undefined) payload.reviewedBy = clip(patch.reviewedBy, 128);
+    await updateDoc(doc(db, 'researchedResources', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteResearchedResource(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'researchedResources', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `researchedResources/${id}`);
+  }
+}
+
 
 
 

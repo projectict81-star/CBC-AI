@@ -1,5 +1,10 @@
 import { ApiError, type ImageUploadPayload } from './api';
 import type { ExamItemMappingSnippet } from '../shared/examItemIndex';
+import type {
+  CompleteExamGradeResult,
+  CompleteExamPaper,
+} from '../shared/examSimulatorTypes';
+import type { ResearchedResourcePromptSnippet } from '../shared/educationalResources';
 import { auth } from './firebase';
 
 async function postUnebJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -84,24 +89,8 @@ export function callUnebMasterApi(
   return postUnebJson('/api/uneb-master', payload, signal);
 }
 
-export interface GeneratedExamItem {
-  number: number;
-  section: string;
-  questionType: string;
-  commandWord: string;
-  marks: number;
-  questionText: string;
-  options: string[];
-  expectedGuide: string;
-}
-
-export interface GeneratedExamPaper {
-  title: string;
-  disclaimer: string;
-  instructions: string[];
-  totalMarks: number;
-  items: GeneratedExamItem[];
-}
+export type GeneratedExamPaper = CompleteExamPaper;
+export type GradedExamResult = CompleteExamGradeResult;
 
 export function callExamSimGenerateApi(
   payload: {
@@ -112,33 +101,14 @@ export function callExamSimGenerateApi(
     examType: 'Full Paper' | 'Topic Exam';
     difficulty: 'Foundational' | 'Standard CBC' | 'Challenging';
     durationMinutes: number;
-    questionCount: number;
+    itemCount: number;
+    weakTopics?: string[];
+    previousScenarios?: string[];
+    researchedResources?: ResearchedResourcePromptSnippet[];
   },
   signal?: AbortSignal
-): Promise<{ paper: GeneratedExamPaper; modelUsed?: string }> {
+): Promise<{ paper: CompleteExamPaper; modelUsed?: string }> {
   return postUnebJson('/api/exam-sim/generate', payload, signal);
-}
-
-export interface GradedExamItemResult {
-  number: number;
-  marks: number;
-  estimatedScore: number;
-  correctPoints: string[];
-  missingPoints: string[];
-  irrelevantOrRepeated: string[];
-  improvedAnswer: string;
-  feedback: string;
-}
-
-export interface GradedExamResult {
-  disclaimer: string;
-  estimatedScore: number;
-  totalMarks: number;
-  percentage: number;
-  reviewSummary: string;
-  weakAreas: string[];
-  revisionAdvice: string;
-  itemResults: GradedExamItemResult[];
 }
 
 export function callExamSimGradeApi(
@@ -148,15 +118,25 @@ export function callExamSimGradeApi(
     subject: string;
     topic: string;
     items: Array<{
-      number: number;
-      questionText: string;
-      marks: number;
-      expectedGuide?: string;
-      studentAnswer: string;
+      itemNumber: string;
+      section: string;
+      scenarioTitle: string;
+      scenarioText: string;
+      supportMaterial?: string;
+      topic: string;
+      totalMarks: number;
+      subquestions: Array<{
+        label: string;
+        prompt: string;
+        commandWord: string;
+        marks: number;
+        expectedGuide: string;
+        studentAnswer: string;
+      }>;
     }>;
   },
   signal?: AbortSignal
-): Promise<{ result: GradedExamResult; modelUsed?: string }> {
+): Promise<{ result: CompleteExamGradeResult; modelUsed?: string }> {
   return postUnebJson('/api/exam-sim/grade', payload, signal);
 }
 

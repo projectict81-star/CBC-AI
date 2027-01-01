@@ -43,11 +43,15 @@ import {
   matchCurriculumSnippets,
   matchVerifiedEducationUpdates,
   matchVerifiedTechniques,
+  recordLearningInteraction,
+  saveLearningProfile,
   updateTutorSessionProgress,
   type AnsweringTechniqueRecord,
   type TutorSessionRecord,
 } from '../lib/db';
 import { matchExamItemMappings } from '../shared/examItemIndex';
+import { matchResearchedResources } from '../shared/educationalResources';
+import { createEmptyLearningProfile } from '../shared/learningProfile';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton, VoiceInputButton } from '../components/VoiceControls';
 import { QualityReportModal } from '../components/QualityReportModal';
@@ -75,10 +79,12 @@ export function TutorPage({
   tutorKind,
   seedContext,
   onClearSeed,
+  onOpenExamSimulator,
 }: {
   tutorKind: 'student' | 'math';
   seedContext?: { classLevel: string; subject: string; topic: string; mode?: string } | null;
   onClearSeed?: () => void;
+  onOpenExamSimulator?: (ctx: { classLevel: string; subject: string; topic: string }) => void;
 }) {
   const {
     user,
@@ -86,9 +92,13 @@ export function TutorPage({
     curriculumDocs,
     educationUpdates,
     examItemMappings,
+    researchedResources,
+    learningProfile,
+    setLearningProfileState,
     lastCurriculumSyncDate,
     signInWithGoogle,
   } = useAuth();
+  const [showProfileCard, setShowProfileCard] = useState(false);
   const initialLevel: EducationLevel = profile?.educationLevel || 'Lower Secondary';
   const initialClass = profile?.classLevel || (initialLevel === 'Primary' ? 'P6' : 'S1');
 
@@ -384,6 +394,12 @@ export function TutorPage({
         classLevel,
         queryText: messageToSend,
       });
+      const matchedResearched = matchResearchedResources(researchedResources, {
+        subject,
+        classLevel,
+        topic,
+        query: messageToSend,
+      });
 
       const historySource = isRetry ? messages.slice(0, -1) : messages;
       const response = await callTutorApi(
@@ -413,9 +429,26 @@ export function TutorPage({
           lastCurriculumSyncDate: lastCurriculumSyncDate || undefined,
           useWebGrounding,
           includeWhyGoodAnswer: true,
+          studentProfile: learningProfile || undefined,
+          researchedResources: matchedResearched,
         },
         ac.signal
       );
+
+      // Update per-student learning profile asynchronously from teacherSignal
+      if (user && response.teacherSignal) {
+        const sig = response.teacherSignal;
+        void recordLearningInteraction(user.uid, learningProfile, {
+          classLevel,
+          subject,
+          topic: sig.topicTag || topic,
+          outcome: sig.detectedOutcome,
+          mistakeNote: sig.mistakeSummary || undefined,
+          incrementSession: historySource.length === 0,
+        })
+          .then((updatedProfile) => setLearningProfileState(updatedProfile))
+          .catch(() => {});
+      }
 
       const aiMsg: ChatMessage = {
         id: `tmp_a_${Date.now()}`,
@@ -490,6 +523,11 @@ export function TutorPage({
   const matchedDocsCount = matchCurriculumSnippets(curriculumDocs, {
     classLevel,
     subject,
+    topic,
+  }).length;
+  const matchedResearchedCount = matchResearchedResources(researchedResources, {
+    subject,
+    classLevel,
     topic,
   }).length;
 
@@ -657,10 +695,95 @@ export function TutorPage({
             </span>
           </label>
 
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2.5">
-            Knowledge base match: <span className="font-medium tabular-nums">{matchedDocsCount}</span> uploaded doc{matchedDocsCount === 1 ? '' : 's'}
-          </p>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2.5 space-y-1.5">
+            <p>
+              Knowledge match: <span className="font-medium tabular-nums">{matchedDocsCount}</span> NCDC doc{matchedDocsCount === 1 ? '' : 's'}
+              {matchedResearchedCount > 0 ? (
+                <>
+                  {' '}· <span className="font-medium tabular-nums text-[#0d6a45] dark:text-emerald-400">{matchedResearchedCount}</span> teacher lesson{matchedResearchedCount === 1 ? '' : 's'}
+                </>
+              ) : null}
+            </p>
+            {onOpenExamSimulator && (
+              <button
+                type="button"
+                onClick={() => onOpenExamSimulator({ classLevel, subject, topic })}
+                className="text-xs font-semibold text-[#0d6a45] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+              >
+                <BookOpen className="h-3 w-3" />
+                <span>Practice complete exam item</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Adaptive Student Learning Profile */}
+        {user && learningProfile && (
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowProfileCard((v) => !v)}
+              className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200"
+            >
+              <span>My Learning Profile</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500">
+                {learningProfile.totalCorrect} ok · {learningProfile.totalIncorrect} review
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showProfileCard ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+            {showProfileCard && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                {learningProfile.topicsNeedingHelp.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-amber-700 dark:text-amber-300">Needs practice</p>
+                    <ul className="space-y-0.5 text-slate-600 dark:text-slate-300">
+                      {learningProfile.topicsNeedingHelp.slice(0, 4).map((t, i) => (
+                        <li key={i} className="truncate">• {t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {learningProfile.topicsUnderstood.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-emerald-700 dark:text-emerald-400">Understood</p>
+                    <ul className="space-y-0.5 text-slate-600 dark:text-slate-300">
+                      {learningProfile.topicsUnderstood.slice(0, 4).map((t, i) => (
+                        <li key={i} className="truncate">• {t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {learningProfile.recentMistakes.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-slate-700 dark:text-slate-200">Recent mistakes noted</p>
+                    <p className="text-slate-500 dark:text-slate-400 line-clamp-3">
+                      {learningProfile.recentMistakes[0]}
+                    </p>
+                  </div>
+                )}
+                {!learningProfile.topicsNeedingHelp.length &&
+                  !learningProfile.topicsUnderstood.length &&
+                  !learningProfile.recentMistakes.length && (
+                    <p className="text-slate-500 dark:text-slate-400">
+                      Reply to check-for-understanding questions or submit an exam item to build your personal progress profile.
+                    </p>
+                  )}
+                {(learningProfile.totalCorrect > 0 || learningProfile.totalIncorrect > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const reset = createEmptyLearningProfile(user.uid, classLevel);
+                      void saveLearningProfile(reset).then((p) => setLearningProfileState(p));
+                    }}
+                    className="text-[10.5px] text-slate-400 hover:text-red-600 underline"
+                  >
+                    Reset learning history
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Saved Sessions */}
         <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">

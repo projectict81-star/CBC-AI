@@ -5,10 +5,17 @@ import { useAuth } from '../lib/authContext';
 import { callNcdcSearchApi, type SourceCitation } from '../lib/api';
 import { NCDC_REFERENCE_URL } from '../shared/curriculumData';
 import { MathMarkdown } from '../components/MathMarkdown';
+import { EducationalResourceResearchPanel } from '../components/EducationalResourceResearchPanel';
 import { safeExternalUrl } from '../lib/security';
 
-export function ResourcesPage() {
-  const { curriculumDocs } = useAuth();
+export interface ResourcesPageProps {
+  onTeachTopic?: (ctx: { classLevel: string; subject: string; topic: string; mode?: string }) => void;
+  onPracticeExam?: (ctx: { classLevel: string; subject: string; topic: string }) => void;
+}
+
+export function ResourcesPage({ onTeachTopic, onPracticeExam }: ResourcesPageProps) {
+  const { curriculumDocs, researchedResources } = useAuth();
+  const [activeTab, setActiveTab] = useState<'ncdc' | 'research'>('ncdc');
   const [filterLevel, setFilterLevel] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -64,10 +71,41 @@ export function ResourcesPage() {
             </a>
           </p>
         </div>
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg self-start">
+          <button
+            type="button"
+            onClick={() => setActiveTab('ncdc')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              activeTab === 'ncdc'
+                ? 'bg-white dark:bg-slate-900 text-[#0b1d36] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Official NCDC ({curriculumDocs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('research')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              activeTab === 'research'
+                ? 'bg-white dark:bg-slate-900 text-[#0b1d36] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Researched Lessons ({researchedResources.length})
+          </button>
+        </div>
       </div>
 
-      {/* Live Web Grounding Search */}
-      <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+      {activeTab === 'research' ? (
+        <EducationalResourceResearchPanel
+          onTeachTopic={onTeachTopic}
+          onPracticeExam={onPracticeExam}
+        />
+      ) : (
+        <>
+          {/* Live Web Grounding Search */}
+          <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
         <div>
           <h2 className="text-base font-bold text-[#0b1d36] dark:text-white">
             Search Official NCDC References Online
@@ -205,6 +243,8 @@ export function ResourcesPage() {
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

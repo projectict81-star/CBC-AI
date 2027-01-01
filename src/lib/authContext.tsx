@@ -3,7 +3,9 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { auth, googleProvider } from './firebase';
 import {
   createOrUpdateUserProfile,
+  getLearningProfile,
   getUserProfile,
+  listApprovedResearchedResources,
   listCurriculumDocs,
   listEducationSourceStatuses,
   listExamItemMappings,
@@ -15,6 +17,8 @@ import {
   type UserProfileRecord,
 } from './db';
 import type { ExamItemMappingSnippet } from '../shared/examItemIndex';
+import type { StudentLearningProfile } from '../shared/learningProfile';
+import type { ResearchedResourceRecord } from '../shared/educationalResources';
 import { readOffline } from './offlineStore';
 import type { EducationLevel, SupportedLanguage, UserRole } from '../shared/curriculumData';
 import { formatAuthError } from './security';
@@ -35,6 +39,11 @@ interface AuthContextValue {
   examItemMappings: ExamItemMappingSnippet[];
   cloudExamItemRecords: ExamItemMappingRecord[];
   refreshExamItemMappings: () => Promise<void>;
+  researchedResources: ResearchedResourceRecord[];
+  refreshResearchedResources: () => Promise<void>;
+  learningProfile: StudentLearningProfile | null;
+  setLearningProfileState: (next: StudentLearningProfile | null) => void;
+  refreshLearningProfile: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
@@ -62,6 +71,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [cloudExamItemRecords, setCloudExamItemRecords] = useState<ExamItemMappingRecord[]>([]);
   const [examItemMappings, setExamItemMappings] = useState<ExamItemMappingSnippet[]>(() =>
     mergeExamItemIndex([])
+  );
+  const [researchedResources, setResearchedResources] = useState<ResearchedResourceRecord[]>(() =>
+    readOffline<ResearchedResourceRecord[]>('researched_resources', [])
+  );
+  const [learningProfile, setLearningProfile] = useState<StudentLearningProfile | null>(() =>
+    readOffline<StudentLearningProfile | null>('learning_profile', null)
   );
   const [lastCurriculumSyncDate, setLastCurriculumSyncDate] = useState<string | null>(() => {
     const meta = readOffline<{ lastSuccessfulCheck?: string } | null>('education_sync_meta', null);
@@ -124,6 +139,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshResearchedResources = useCallback(async () => {
+    if (!auth.currentUser) {
+      setResearchedResources(readOffline<ResearchedResourceRecord[]>('researched_resources', []));
+      return;
+    }
+    try {
+      const docs = await listApprovedResearchedResources();
+      setResearchedResources(docs);
+    } catch {
+      // Keep cached items
+    }
+  }, []);
+
+  const refreshLearningProfile = useCallback(async () => {
+    if (!auth.currentUser) {
+      setLearningProfile(null);
+      return;
+    }
+    try {
+      const lp = await getLearningProfile(auth.currentUser.uid);
+      setLearningProfile(lp);
+    } catch {
+      // Keep cached profile
+    }
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -157,6 +198,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             refreshCurriculumDocs(),
             refreshEducationUpdates(),
             refreshExamItemMappings(),
+            refreshResearchedResources(),
+            refreshLearningProfile(),
           ]);
         } catch (err) {
           setAuthError(
@@ -170,12 +213,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCurriculumDocs([]);
         setCloudExamItemRecords([]);
         setExamItemMappings(mergeExamItemIndex([]));
+        setLearningProfile(null);
         void refreshEducationUpdates();
       }
       setAuthReady(true);
     });
     return unsubscribe;
-  }, [refreshCurriculumDocs, refreshEducationUpdates, refreshExamItemMappings]);
+  }, [
+    refreshCurriculumDocs,
+    refreshEducationUpdates,
+    refreshExamItemMappings,
+    refreshResearchedResources,
+    refreshLearningProfile,
+  ]);
 
   const signInWithGoogle = useCallback(async () => {
     if (signInInFlightRef.current) return;
@@ -242,6 +292,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         examItemMappings,
         cloudExamItemRecords,
         refreshExamItemMappings,
+        researchedResources,
+        refreshResearchedResources,
+        learningProfile,
+        setLearningProfileState: setLearningProfile,
+        refreshLearningProfile,
         signInWithGoogle,
         signOutUser,
         clearAuthError,

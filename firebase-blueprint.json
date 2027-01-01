@@ -459,6 +459,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["subject", "classLevel", "examType", "paper", "year", "itemNumber", "questionText", "mainTopic", "questionFormat", "expectedApproach", "sourceDocument", "sourceType", "verificationStatus", "visibility", "ownerId", "createdAt", "updatedAt"]
+    },
+    "LearningProfile": {
+      "title": "LearningProfile",
+      "description": "Compact per-student adaptive learning profile shared across AI Teacher and Exam Simulator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subjectsStudied": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 80 } },
+        "topicsUnderstood": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 140 } },
+        "topicsNeedingHelp": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 140 } },
+        "recentMistakes": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 220 } },
+        "topicStats": { "type": "array", "maxItems": 35, "items": { "type": "object" } },
+        "totalCorrect": { "type": "integer", "minimum": 0, "maximum": 99999 },
+        "totalIncorrect": { "type": "integer", "minimum": 0, "maximum": 99999 },
+        "sessionsCount": { "type": "integer", "minimum": 0, "maximum": 99999 },
+        "lastSubject": { "type": "string", "maxLength": 80 },
+        "lastTopic": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "classLevel", "totalCorrect", "totalIncorrect", "sessionsCount", "createdAt", "updatedAt"]
+    },
+    "ResearchedResource": {
+      "title": "ResearchedResource",
+      "description": "Structured notes extracted from teacher/admin submitted educational URLs (e.g., YouTube lessons) used as supplementary AI Teacher knowledge.",
+      "type": "object",
+      "properties": {
+        "sourceUrl": { "type": "string", "maxLength": 600 },
+        "normalizedUrl": { "type": "string", "maxLength": 600 },
+        "sourceType": { "type": "string", "enum": ["youtube", "webpage", "manual_notes"] },
+        "videoId": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "channelOrAuthor": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "educationLevel": { "type": "string", "enum": ["Primary", "Lower Secondary", "Upper Secondary"] },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "transcriptAvailable": { "type": "boolean" },
+        "transcriptSource": { "type": "string", "enum": ["auto_captions", "manual_transcript", "webpage_text", "manual_notes", "metadata_only"] },
+        "limitationNote": { "type": "string", "maxLength": 600 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "definitions": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 400 } },
+        "keyExplanations": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 500 } },
+        "workedExamples": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } },
+        "teachingApproach": { "type": "string", "maxLength": 1200 },
+        "lessonSequence": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 300 } },
+        "curriculumComparison": { "type": "string", "maxLength": 1500 },
+        "examTechniques": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 400 } },
+        "structuredNotes": { "type": "string", "maxLength": 12000 },
+        "researchDate": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceUrl", "normalizedUrl", "sourceType", "title", "subject", "educationLevel", "classLevel", "topic", "transcriptAvailable", "transcriptSource", "summary", "researchDate", "status", "visibility", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -549,6 +608,14 @@
     "/examItemMappings/{mappingId}": {
       "schema": { "$ref": "#/entities/ExamItemMapping" },
       "description": "Indexed bidirectional Topic-to-Item and Item-to-Topic examination items tied to source documents and pages."
+    },
+    "/learningProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/LearningProfile" },
+      "description": "Private per-student adaptive learning profile tracking mastered topics, weak areas, and mistakes."
+    },
+    "/researchedResources/{resourceId}": {
+      "schema": { "$ref": "#/entities/ResearchedResource" },
+      "description": "Teacher/admin researched educational URLs (e.g., YouTube lessons) approved for supplementary AI Teacher retrieval."
     }
   }
 }

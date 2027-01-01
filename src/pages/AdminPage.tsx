@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppSelect } from '../components/CustomSelect';
 import { EducationUpdatesAdminPanel } from '../components/EducationUpdatesAdminPanel';
 import { ExamItemIndexPanel } from '../components/ExamItemIndexPanel';
+import { EducationalResourceResearchPanel } from '../components/EducationalResourceResearchPanel';
 import { Trash2, Plus } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import {
@@ -25,8 +26,8 @@ import {
 } from '../shared/curriculumData';
 
 export function AdminPage() {
-  const { user, isAdmin, curriculumDocs, examItemMappings, refreshCurriculumDocs } = useAuth();
-  const [tab, setTab] = useState<'curriculum' | 'exam-items' | 'updates' | 'reports' | 'schools' | 'users'>('curriculum');
+  const { user, isAdmin, curriculumDocs, examItemMappings, researchedResources, refreshCurriculumDocs } = useAuth();
+  const [tab, setTab] = useState<'curriculum' | 'exam-items' | 'research' | 'updates' | 'reports' | 'schools' | 'users'>('curriculum');
   const [reports, setReports] = useState<QualityReportRecord[]>([]);
   const [schools, setSchools] = useState<SchoolRecord[]>([]);
   const [users, setUsers] = useState<UserProfileRecord[]>([]);
@@ -179,6 +180,7 @@ export function AdminPage() {
           {[
             { id: 'curriculum', label: `Curriculum (${curriculumDocs.length})` },
             { id: 'exam-items', label: `Exam Item Index (${examItemMappings.length})` },
+            { id: 'research', label: `Researched Lessons (${researchedResources.length})` },
             { id: 'updates', label: 'Education Updates' },
             { id: 'reports', label: `Reports (${reports.length})` },
             { id: 'schools', label: `Schools (${schools.length})` },
@@ -509,6 +511,12 @@ export function AdminPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {tab === 'research' && (
+        <div className="space-y-4">
+          <EducationalResourceResearchPanel />
         </div>
       )}
     </div>

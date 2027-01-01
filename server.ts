@@ -21,8 +21,14 @@ import {
 import { registerUnebRoutes } from './server/unebRoutes.ts';
 import { registerCurriculumUpdateRoutes } from './server/curriculumMonitor.ts';
 import { registerExamItemRoutes } from './server/examItemRoutes.ts';
+import { registerResearchRoutes } from './server/researchRoutes.ts';
 import { buildEducationUpdatesPromptBlock } from './src/shared/curriculumUpdates.ts';
 import { buildTopicItemIntelligenceBlock, detectTopicItemQueryIntent } from './src/shared/examItemIndex.ts';
+import {
+  buildStudentProfilePromptBlock,
+  extractTeacherSignal,
+} from './src/shared/learningProfile.ts';
+import { buildResearchedResourcesPromptBlock } from './src/shared/educationalResources.ts';
 import {
   isSafeHttpUrl,
   requireFirebaseAuth,
@@ -243,6 +249,61 @@ const TutorRequestSchema = z.object({
   lastCurriculumSyncDate: z.string().max(60).optional(),
   useWebGrounding: z.boolean().default(false),
   includeWhyGoodAnswer: z.boolean().default(true),
+  studentProfile: z
+    .object({
+      classLevel: z.string().max(20).optional(),
+      totalCorrect: z.number().int().min(0).max(99999).optional(),
+      totalIncorrect: z.number().int().min(0).max(99999).optional(),
+      topicsUnderstood: z.array(z.string().max(140)).max(30).optional(),
+      topicsNeedingHelp: z.array(z.string().max(140)).max(30).optional(),
+      recentMistakes: z.array(z.string().max(220)).max(20).optional(),
+      topicStats: z
+        .array(
+          z.object({
+            subject: z.string().max(80),
+            classLevel: z.string().max(20),
+            topic: z.string().max(120),
+            status: z.enum(['studied', 'understood', 'needs_support']),
+            correctCount: z.number().int().min(0).max(999),
+            incorrectCount: z.number().int().min(0).max(999),
+            lastMistakeNote: z.string().max(240).optional(),
+            lastPracticedAt: z.string().max(60),
+          })
+        )
+        .max(35)
+        .optional(),
+    })
+    .optional(),
+  researchedResources: z
+    .array(
+      z.object({
+        id: z.string().max(128),
+        title: z.string().max(240),
+        sourceUrl: z.string().max(600),
+        sourceType: z.enum(['youtube', 'webpage', 'manual_notes']),
+        subject: z.string().max(80),
+        classLevel: z.string().max(20),
+        topic: z.string().max(160),
+        channelOrAuthor: z.string().max(160).optional(),
+        transcriptAvailable: z.boolean(),
+        transcriptSource: z.enum([
+          'auto_captions',
+          'manual_transcript',
+          'webpage_text',
+          'manual_notes',
+          'metadata_only',
+        ]),
+        summary: z.string().max(700),
+        definitions: z.array(z.string().max(400)).max(8).default([]),
+        keyExplanations: z.array(z.string().max(500)).max(8).default([]),
+        workedExamples: z.array(z.string().max(800)).max(5).default([]),
+        teachingApproach: z.string().max(500).default(''),
+        examTechniques: z.array(z.string().max(400)).max(6).default([]),
+        structuredNotes: z.string().max(1500).default(''),
+      })
+    )
+    .max(4)
+    .default([]),
 });
 
 const TeacherRequestSchema = z.object({
@@ -471,6 +532,8 @@ app.post('/api/tutor', ...aiGuard, async (req: Request, res: Response) => {
       availablePaperLabels: data.availablePaperLabels,
       intentOverride: tutorQueryIntent,
     });
+    const studentProfileBlock = buildStudentProfilePromptBlock(data.studentProfile, data.subject);
+    const researchedResourcesBlock = buildResearchedResourcesPromptBlock(data.researchedResources);
     const detection = detectSubjectsFromText(data.message, data.subject);
 
     const languageDirective =
@@ -551,7 +614,24 @@ ${snippetContext}
 ${educationUpdatesContext}
 ${topicItemBlock}
 
-Format cleanly with Markdown headings, bold point titles, numbered lists, and LaTeX math ($...$ / $$...$$). If the student asked strictly for the exact item number (not a section name), answer immediately with the verified item number(s) + year/paper (or honestly say it is not yet verified) and keep the answer concise. End with a brief line under "Source Basis:" naming which retrieved document(s) were used or noting honestly that it is a general curriculum explanation.`;
+${studentProfileBlock}
+
+${researchedResourcesBlock}
+
+INTERACTIVE UGANDAN CLASSROOM TEACHER PEDAGOGY (apply when tutoring students; adapt naturally without sounding scripted):
+- Act like a warm, observant, real Ugandan classroom teacher guiding ONE individual student step by step — NOT a passive answer dump.
+- If the student asks a direct factual/exam/item-number question OR explicitly asks for the direct answer, give the clear, complete answer FIRST without forcing an unwanted quiz.
+- Otherwise, during teaching turns: (1) identify the concept and class level clearly, (2) explain in simple language using relatable Ugandan everyday examples, (3) walk through worked steps cleanly, and (4) close naturally with 1–2 short, inviting **Check Your Understanding** question(s) so the student can actively reply and practice.
+- When the student replies to a previous question:
+  * **If correct:** praise specifically what they got right, reinforce the principle briefly, and gently step up to a slightly harder real-life application question.
+  * **If incorrect:** respond patiently without scolding, pinpoint the exact misconception, re-explain using a simpler analogy or different method, give a hint or brief worked step, and offer a similar follow-up check question.
+  * **If confused ("I don't understand", "please repeat", "too hard"):** slow down immediately, switch to a simpler everyday Ugandan analogy, break it into 2–3 tiny steps, and check only the very first step.
+- When approved supplementary teacher resources are provided above, draw on their helpful examples, sequences, and exam tips naturally — and clearly distinguish them as supplementary teacher guidance rather than official NCDC curriculum. NEVER claim your model was permanently retrained.
+
+Format cleanly with Markdown headings, bold point titles, numbered lists, and LaTeX math ($...$ / $$...$$). If the student asked strictly for the exact item number (not a section name), answer immediately with the verified item number(s) + year/paper (or honestly say it is not yet verified) and keep the answer concise. End with a brief line under "Source Basis:" naming which retrieved NCDC document(s) and/or supplementary teacher resource(s) were used (or noting honestly that it is a general curriculum explanation).
+
+At the VERY END of your response (after "Source Basis:"), append this single-line silent tracking comment on its own line so the app updates the learner's profile (use neutral when just introducing a topic; use understood when the student just gave a correct answer; use mistake when they gave a wrong answer; use needs_support when they express confusion):
+<!--TEACHER_META:{"detectedOutcome":"neutral","topicTag":"<short topic>","mistakeSummary":"<brief mistake if any, else empty>","suggestedExamTopic":"<short topic to practice>","checkQuestionAsked":true}-->`;
 
     // Trim history smartly to save TPM tokens while preserving context
     const recentHistory = data.history.slice(-6);
@@ -595,6 +675,8 @@ Format cleanly with Markdown headings, bold point titles, numbered lists, and La
       data.mode !== 'Correct My Work' &&
       data.mode !== 'Test Me' &&
       data.examItemMappings.length === 0 &&
+      data.researchedResources.length === 0 &&
+      !studentProfileBlock &&
       tutorQueryIntent === 'general' &&
       data.message.length <= 420;
 
@@ -645,15 +727,24 @@ Format cleanly with Markdown headings, bold point titles, numbered lists, and La
       url: s.officialUrl || 'https://ncdc.go.ug/',
       sectionRef: s.sectionRef || s.sourceType,
     }));
+    const teacherResourceSources = data.researchedResources.map((r) => ({
+      title: `Supplementary Teacher Resource: ${r.title}`,
+      url: r.sourceUrl,
+      sectionRef: r.transcriptAvailable ? 'Researched Lesson' : 'Teacher Notes / Metadata',
+    }));
+
+    const { cleanText, signal: teacherSignal } = extractTeacherSignal(
+      execResult.interaction.output_text ||
+        'I could not generate a teaching response. Please try rephrasing your question.'
+    );
 
     return res.json({
-      text:
-        execResult.interaction.output_text ||
-        'I could not generate a teaching response. Please try rephrasing your question.',
+      text: cleanText,
+      teacherSignal,
       curriculumAligned:
         data.curriculumSnippets.length > 0 ||
         webSources.some((s) => s.url.includes('ncdc.go.ug')),
-      sources: sanitizeSafeSources([...kbSources, ...webSources]),
+      sources: sanitizeSafeSources([...kbSources, ...teacherResourceSources, ...webSources]),
       detectedSubject: detection.detectedSubject,
       secondarySubjects: detection.secondarySubjects,
       modelUsed: execResult.modelUsed,
@@ -1498,6 +1589,17 @@ registerCurriculumUpdateRoutes(app, {
 });
 
 registerExamItemRoutes(app, {
+  ai,
+  fastModel: FAST_RELIABLE_MODEL,
+  standardFallbacks: STANDARD_FALLBACKS,
+  requireSameOrigin: requireSameOriginIfPresent,
+  requireAuth: requireFirebaseAuth,
+  aiRateLimitMiddleware,
+  bindClientAbort,
+  sendClassifiedError,
+});
+
+registerResearchRoutes(app, {
   ai,
   fastModel: FAST_RELIABLE_MODEL,
   standardFallbacks: STANDARD_FALLBACKS,
