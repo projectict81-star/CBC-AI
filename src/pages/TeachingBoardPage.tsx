@@ -10,14 +10,17 @@ import {
   Compass,
   FolderKanban,
   Loader2,
+  MessageCircleQuestion,
   Presentation,
+  Send,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { MathMarkdown } from '../components/MathMarkdown';
 import { SpeakButton } from '../components/VoiceControls';
 import { BoardVisualDiagram } from '../components/BoardVisualDiagram';
-import { ApiError } from '../lib/api';
+import { StepIllustration } from '../components/StepIllustration';
+import { ApiError, callTutorApi } from '../lib/api';
 import {
   callAoiCoachApi,
   callProjectAssistantApi,
@@ -29,6 +32,7 @@ import {
   BOARD_LESSON_PRESETS,
   COMMON_CBC_SUBJECTS,
   TEACHING_BOARD_STYLES,
+  answerBoardQuestionLocally,
   buildFallbackBoardLesson,
   suggestGoalForLesson,
 } from '../shared/teachingBoardTypes';
@@ -69,7 +73,11 @@ function writeSavedBoards(entries: SavedBoardEntry[]): void {
   }
 }
 
-export function TeachingBoardPage() {
+export function TeachingBoardPage({
+  onOpenTutor,
+}: {
+  onOpenTutor?: (ctx: { classLevel: string; subject: string; topic: string; mode?: string }) => void;
+}) {
   const { online } = useOnlineStatus();
   const [tab, setTab] = useState<BoardTab>('board');
 
@@ -91,6 +99,13 @@ export function TeachingBoardPage() {
   const [showCheckAnswer, setShowCheckAnswer] = useState(false);
   const [savedBoards, setSavedBoards] = useState<SavedBoardEntry[]>(readSavedBoards);
   const [boardNotice, setBoardNotice] = useState<string | null>(null);
+
+  // Ask a Question about the current lesson state
+  const [qaInput, setQaInput] = useState('');
+  const [qaBusy, setQaBusy] = useState(false);
+  const [qaMessages, setQaMessages] = useState<
+    Array<{ role: 'student' | 'teacher'; text: string; source?: 'ai' | 'local' }>
+  >([]);
 
   // Project Assistant state
   const [pjClass, setPjClass] = useState('S4');
@@ -162,7 +177,68 @@ export function TeachingBoardPage() {
     setStudentCheckAnswer('');
     setShowCheckAnswer(false);
     setBoardNotice(noticeText);
+    setQaMessages([]);
     setError(null);
+  }
+
+  async function askLessonQuestion(customQuestion?: string) {
+    const question = (customQuestion ?? qaInput).trim();
+    if (!question || qaBusy || !tbLesson) return;
+    setQaInput('');
+    const currentStep = tbLesson.steps[tbStep];
+    setQaMessages((prev) => [...prev, { role: 'student', text: question }]);
+
+    if (!online || tbLessonSource === 'built_in') {
+      const localReply = answerBoardQuestionLocally({
+        question,
+        lesson: tbLesson,
+        activeStep: currentStep,
+        subject: tbSubject,
+        topic: tbTopic,
+      });
+      setQaMessages((prev) => [...prev, { role: 'teacher', text: localReply, source: 'local' }]);
+      return;
+    }
+
+    setQaBusy(true);
+    try {
+      const eduLevel = tbClass.startsWith('P')
+        ? 'Primary'
+        : tbClass === 'S5' || tbClass === 'S6'
+          ? 'Upper Secondary'
+          : 'Lower Secondary';
+      const contextPrompt = `The student is studying "${tbLesson.title}" on the Teaching Board (currently viewing Step ${tbStep + 1}: "${currentStep?.heading || ''}" — Key Rule: "${currentStep?.formulaOrKeyRule || ''}").
+Explain VERY clearly, warmly, and simply so they genuinely understand (use a short Ugandan real-life example if helpful).
+
+Student's question: ${question}`;
+      const res = await callTutorApi({
+        tutorKind: 'student',
+        mode: 'Explain Simply',
+        educationLevel: eduLevel,
+        classLevel: tbClass,
+        subject: tbSubject,
+        topic: tbTopic,
+        language: 'English',
+        message: contextPrompt,
+        history: qaMessages.slice(-6).map((m) => ({
+          role: m.role === 'student' ? 'user' : 'assistant',
+          content: m.text,
+        })),
+        curriculumSnippets: [],
+      });
+      setQaMessages((prev) => [...prev, { role: 'teacher', text: res.text, source: 'ai' }]);
+    } catch {
+      const localReply = answerBoardQuestionLocally({
+        question,
+        lesson: tbLesson,
+        activeStep: currentStep,
+        subject: tbSubject,
+        topic: tbTopic,
+      });
+      setQaMessages((prev) => [...prev, { role: 'teacher', text: localReply, source: 'local' }]);
+    } finally {
+      setQaBusy(false);
+    }
   }
 
   async function buildBoardLesson() {
@@ -191,6 +267,7 @@ export function TeachingBoardPage() {
       setTbStep(0);
       setStudentCheckAnswer('');
       setShowCheckAnswer(false);
+      setQaMessages([]);
       persistBoard(res.lesson, 'ai');
     } catch (err) {
       if (err instanceof ApiError && isStaticHost405(err.status)) {
@@ -519,8 +596,17 @@ export function TeachingBoardPage() {
                           : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
                       }`}
                     >
-                      <MathMarkdown content={activeStep.boardText} />
+                      <MathMarkdown
+                        content={activeStep.boardText}
+                        inverted={boardSurface === 'chalkboard'}
+                      />
                     </div>
+                    {activeStep.visualHint && (
+                      <StepIllustration
+                        hint={activeStep.visualHint}
+                        inverted={boardSurface === 'chalkboard'}
+                      />
+                    )}
                     {activeStep.formulaOrKeyRule && (
                       <div
                         className={`rounded-lg px-4 py-2.5 text-xs font-mono border ${
@@ -670,6 +756,119 @@ export function TeachingBoardPage() {
                   )}
                 </div>
               </div>
+
+              {/* Ask a Question About This Lesson */}
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-[#0d6a45]/40 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageCircleQuestion className="h-5 w-5 text-[#0d6a45] dark:text-emerald-400" />
+                    <div>
+                      <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white">
+                        Ask a Question About This Lesson
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Confused about any step, word, diagram, or calculation? Ask freely below.
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenTutor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenTutor({
+                          classLevel: tbClass,
+                          subject: tbSubject,
+                          topic: tbTopic,
+                          mode: 'Explain Simply',
+                        })
+                      }
+                      className="text-xs font-semibold text-[#0d6a45] dark:text-emerald-400 hover:underline"
+                    >
+                      Open full AI Teacher →
+                    </button>
+                  )}
+                </div>
+
+                {/* Quick Confusion Buttons */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Explain this step simpler',
+                    'Give another example',
+                    'Why does this rule work?',
+                    'What mistake should I avoid?',
+                    ...(tbTopic.toLowerCase().includes('density')
+                      ? ['Why multiply by 1,000?', 'Why does a steel ship float?', 'Explain V₁ and V₂']
+                      : []),
+                  ].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={qaBusy}
+                      onClick={() => void askLessonQuestion(prompt)}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-[#0d6a45] text-[11px] font-medium text-slate-700 dark:text-slate-300 disabled:opacity-50"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Q&A Thread */}
+                {qaMessages.length > 0 && (
+                  <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                    {qaMessages.map((msg, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-xl px-4 py-3 text-xs leading-relaxed ${
+                          msg.role === 'student'
+                            ? 'bg-[#0b1d36] text-white ml-6 sm:ml-14'
+                            : 'bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 mr-4 sm:mr-10'
+                        }`}
+                      >
+                        <p
+                          className={`text-[10px] font-bold mb-1 ${
+                            msg.role === 'student' ? 'text-emerald-300' : 'text-[#0d6a45] dark:text-emerald-400'
+                          }`}
+                        >
+                          {msg.role === 'student'
+                            ? 'Your Question'
+                            : msg.source === 'ai'
+                              ? 'Teacher AI Answer'
+                              : 'Built-In Lesson Helper'}
+                        </p>
+                        {msg.role === 'student' ? (
+                          <p>{msg.text}</p>
+                        ) : (
+                          <MathMarkdown content={msg.text} className="text-xs" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void askLessonQuestion();
+                  }}
+                  className="flex flex-col sm:flex-row gap-2"
+                >
+                  <input
+                    type="text"
+                    value={qaInput}
+                    onChange={(e) => setQaInput(e.target.value)}
+                    placeholder="Type anything you don't understand in this lesson..."
+                    className="flex-1 h-10 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={qaBusy || !qaInput.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-lg bg-[#0d6a45] hover:bg-[#0a5236] text-white text-xs font-semibold disabled:opacity-50 shrink-0"
+                  >
+                    {qaBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    <span>Ask Teacher</span>
+                  </button>
+                </form>
+              </div>
             </div>
           )}
 
@@ -697,6 +896,7 @@ export function TeachingBoardPage() {
                         setTbStep(0);
                         setStudentCheckAnswer('');
                         setShowCheckAnswer(false);
+                        setQaMessages([]);
                         setBoardNotice(null);
                       }}
                       className="text-left min-w-0 flex-1 hover:text-[#0d6a45] dark:hover:text-emerald-400"

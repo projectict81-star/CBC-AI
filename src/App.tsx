@@ -511,7 +511,9 @@ function AppShell() {
                 }}
               />
             )}
-            {page === 'teaching-board' && <TeachingBoardPage />}
+            {page === 'teaching-board' && (
+              <TeachingBoardPage onOpenTutor={(ctx) => navigate('student-ai', ctx)} />
+            )}
             {page === 'student-ai' && (
               <TutorPage
                 tutorKind="student"

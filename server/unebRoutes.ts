@@ -1049,7 +1049,7 @@ Return strictly valid JSON containing:
 - title, learningOutcome, lessonStyle, realLifeConnection (authentic Ugandan context)
 - keyTerms (3–5 concise term/meaning pairs)
 - commonMistakes (2–4 exam/study mistakes students make on this topic)
-- steps (4–6 clear sequential teaching cards with stepNumber, heading, boardText in Markdown/LaTeX, formulaOrKeyRule, teacherExplanation)
+- steps (4–6 crystal-clear sequential teaching cards written so a complete beginner truly understands WHY each idea works! Include stepNumber, heading, boardText in Markdown/LaTeX, formulaOrKeyRule, teacherExplanation with a plain-English Ugandan analogy, and optional visualHint from: "density-particles" | "density-units" | "density-triangle" | "displacement-cylinder" | "floating-sinking" | "quadratic-parabola" | "photosynthesis-leaf" | "ph-scale" ONLY when it genuinely matches that step!)
 - diagram (NO raw HTML/SVG! Fill the structured fields matching the chosen layout; keep unused optional arrays empty or omitted)
 - workedExample (title, formulaUsed, problem, workingSteps, finalAnswer) — for Humanities/Languages/CRE use a model analysis/essay paragraph example instead of math!
 - quickCheck (question, answerHint, expectedAnswer)`,
@@ -1085,6 +1085,19 @@ Return strictly valid JSON containing:
                       boardText: { type: 'string' },
                       formulaOrKeyRule: { type: 'string' },
                       teacherExplanation: { type: 'string' },
+                      visualHint: {
+                        type: 'string',
+                        enum: [
+                          'density-particles',
+                          'density-units',
+                          'density-triangle',
+                          'displacement-cylinder',
+                          'floating-sinking',
+                          'quadratic-parabola',
+                          'photosynthesis-leaf',
+                          'ph-scale',
+                        ],
+                      },
                     },
                     required: ['stepNumber', 'heading', 'boardText', 'formulaOrKeyRule', 'teacherExplanation'],
                   },

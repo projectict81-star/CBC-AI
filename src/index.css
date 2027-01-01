@@ -143,6 +143,44 @@
   background-color: rgba(18, 133, 87, 0.05);
 }
 
+.markdown-inverted,
+.markdown-inverted p,
+.markdown-inverted li {
+  color: #f1f5f9;
+}
+
+.markdown-inverted h1,
+.markdown-inverted h2,
+.markdown-inverted h3,
+.markdown-inverted h4,
+.markdown-inverted strong {
+  color: #ffffff;
+}
+
+.markdown-inverted code {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #a7f3d0;
+}
+
+.markdown-inverted th {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.markdown-inverted td {
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.markdown-inverted blockquote {
+  background-color: rgba(26, 163, 107, 0.16);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.markdown-inverted .katex {
+  color: #ffffff;
+}
+
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

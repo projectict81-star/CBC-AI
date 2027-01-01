@@ -53,12 +53,15 @@ export const COMMON_CBC_SUBJECTS: string[] = [
   'Social Studies',
 ];
 
+import type { StepVisualHint } from '../components/StepIllustration';
+
 export interface TeachingBoardStep {
   stepNumber: number;
   heading: string;
   boardText: string;
   formulaOrKeyRule: string;
   teacherExplanation: string;
+  visualHint?: StepVisualHint;
 }
 
 export interface TeachingBoardDiagramNode {
@@ -280,46 +283,51 @@ export function buildFallbackBoardLesson(
           stepNumber: 1,
           heading: 'Meaning of Density',
           boardText:
-            '**Density** measures how tightly packed the particles (mass) of a substance are inside a given space (volume).\n\n- A small block of iron feels much heavier than the same size block of wood because iron has a **higher density**.\n- Density is a fixed property of a pure material at a given temperature.',
-          formulaOrKeyRule: 'Density = Mass ÷ Volume  →  ρ = m / V',
+            '**Density** tells you how tightly packed the matter (mass) inside a substance is compared to the space (volume) it takes up.\n\n- **Imagine** holding a small iron stone in one hand and a big piece of dry wood of the **exact same size** in the other. The iron feels much heavier because its particles are packed much more tightly together.\n- Because the amount of space is the same, **more packed mass = higher density**.\n- Density depends on the **material itself**, not how big the piece is. A tiny drop of pure water and a full 20-litre jerrican of pure water have the **same density** (1 g/cm³).',
+          formulaOrKeyRule: 'Density = Mass ÷ Volume   →   ρ = m / V',
           teacherExplanation:
-            'Think of two identical jerricans: one filled with water and another with cooking oil or dry sand. Their volumes are equal, yet their masses differ because their densities are different.',
+            'Think of two identical 20-litre jerricans: one filled with water and another filled with cooking oil or dry sand. They take up the exact same space (volume), yet the sand jerrican is hardest to lift because sand has the highest density, water is in the middle, and oil is lightest (lowest density).',
+          visualHint: 'density-particles',
         },
         {
           stepNumber: 2,
           heading: 'Units & Essential Conversions',
           boardText:
-            '- **SI Unit:** kilograms per cubic metre (**kg/m³**)\n- **Common Lab Unit:** grams per cubic centimetre (**g/cm³**)\n- **Conversion rule:**\n  - `g/cm³ → kg/m³`: multiply by **1,000**\n  - `kg/m³ → g/cm³`: divide by **1,000**\n- Reference: Density of pure water = **1 g/cm³** = **1,000 kg/m³**.',
-          formulaOrKeyRule: '1 g/cm³ = 1,000 kg/m³   |   1 m³ = 1,000,000 cm³',
+            'Always keep mass and volume units matched as a **pair**:\n\n- **Lab pair:** mass in **grams (g)** with volume in **cm³** → density in **g/cm³**\n- **SI standard pair:** mass in **kilograms (kg)** with volume in **m³** → density in **kg/m³**\n\n**How to convert between them (memorise this!):**\n- `g/cm³ → kg/m³`: **multiply by 1,000** (e.g. `2.5 g/cm³ × 1,000 = 2,500 kg/m³`)\n- `kg/m³ → g/cm³`: **divide by 1,000** (e.g. `800 kg/m³ ÷ 1,000 = 0.8 g/cm³`)\n\n**Why 1,000?** Because `1 kg = 1,000 g` AND `1 m³ = 1,000,000 cm³`. Dividing `1,000,000 ÷ 1,000` leaves **1,000**!',
+          formulaOrKeyRule: '1 g/cm³ = 1,000 kg/m³   |   Water = 1 g/cm³ = 1,000 kg/m³',
           teacherExplanation:
-            'Always check that mass and volume match before dividing. If mass is in grams, use cm³; if mass is in kilograms, use m³.',
+            'If a question gives mass in grams and volume in cm³, calculate in g/cm³ first — it is cleaner and prevents silly zero mistakes. Only multiply by 1,000 at the end if the question asks for kg/m³.',
+          visualHint: 'density-units',
         },
         {
           stepNumber: 3,
           heading: 'Rearranging the Formula',
           boardText:
-            'Use the density formula to solve for any missing quantity:\n\n1. **Finding Density:** `ρ = m / V`\n2. **Finding Mass:** `m = ρ × V`\n3. **Finding Volume:** `V = m / ρ`',
+            'Sometimes a question gives you **density** and asks for **mass** or **volume**. Use the Density Triangle below:\n\n1. **To find Density (ρ):** cover `ρ` → `m` is above `V`, so **`ρ = m ÷ V`**\n2. **To find Mass (m):** cover `m` → `ρ` and `V` are side by side, so **`m = ρ × V`**\n3. **To find Volume (V):** cover `V` → `m` is above `ρ`, so **`V = m ÷ ρ`**',
           formulaOrKeyRule: 'm = ρ × V   |   V = m ÷ ρ   |   ρ = m ÷ V',
           teacherExplanation:
-            'Cover the letter you want to find: m sits at the top of the triangle, while ρ and V sit side by side at the bottom.',
+            'Quick check so you never mix them up: mass (m) is always the top number in the triangle. Example: if density is 2 g/cm³ and volume is 5 cm³, mass must be 2 × 5 = 10 g (every single cm³ weighs 2 g!).',
+          visualHint: 'density-triangle',
         },
         {
           stepNumber: 4,
           heading: 'Measuring an Irregular Solid (Displacement Method)',
           boardText:
-            '1. Measure the dry solid’s mass **m** using a beam balance.\n2. Pour water into a measuring cylinder and record initial volume **V₁** (read at the bottom of the meniscus).\n3. Gently lower the solid tied to a thin thread into the water and record new volume **V₂**.\n4. Find solid volume: **V = V₂ − V₁**.\n5. Calculate density: **ρ = m / (V₂ − V₁)**.',
-          formulaOrKeyRule: 'V_solid = V₂ − V₁   →   ρ = m / (V₂ − V₁)',
+            'For a neat box (regular solid), measure `Volume = Length × Width × Height`. But how do you measure a bumpy **stone**? Use **water displacement**:\n\n1. Weigh the **dry** stone first on a beam balance to get mass **m**.\n2. Pour water into a measuring cylinder and read initial volume **V₁** at the **bottom of the meniscus** (eye level).\n3. Tie a thin thread to the stone and **gently** lower it until fully covered — read new volume **V₂**.\n4. Subtract to get stone volume only: **`V = V₂ − V₁`**.\n5. Divide mass by stone volume: **`ρ = m ÷ (V₂ − V₁)`**.',
+          formulaOrKeyRule: 'V_stone = V₂ − V₁   →   ρ = m ÷ (V₂ − V₁)',
           teacherExplanation:
-            'Use a thin thread and lower the stone gently to prevent splashing out water, which would give a false lower reading for V₂.',
+            'We weigh the stone BEFORE putting it in water because wet stone carries extra water drops that make mass look bigger than it really is. And we lower gently so no water splashes out.',
+          visualHint: 'displacement-cylinder',
         },
         {
           stepNumber: 5,
           heading: 'Floating, Sinking & Real-Life Applications',
           boardText:
-            '- If **ρ_object < ρ_liquid**, the object **floats** (e.g., dry wood, cork, ice on water).\n- If **ρ_object > ρ_liquid**, the object **sinks** (e.g., stone, iron nail).\n- Used to identify pure metals, test milk/fuel adulteration, and design ships and submarines.',
-          formulaOrKeyRule: 'ρ_object < 1 g/cm³ ⇒ floats in pure water',
+            'Compare the object’s density with the **liquid’s density** (pure water = **1.0 g/cm³**):\n\n- **Floats:** if `ρ_object < ρ_liquid` (e.g., dry wood `0.8 g/cm³`, cooking oil `0.9 g/cm³`, ice `0.92 g/cm³` float on water).\n- **Sinks:** if `ρ_object > ρ_liquid` (e.g., stone `2.5 g/cm³`, iron nail `7.8 g/cm³` sink in water).\n\n**Why does a big steel ship float on Lake Victoria?** Because the ship is **hollow** and full of air! Its *average* density (steel + air ÷ huge total volume) is **less than 1.0 g/cm³**.',
+          formulaOrKeyRule: 'ρ_object < 1.0 g/cm³ ⇒ floats   |   ρ_object > 1.0 g/cm³ ⇒ sinks',
           teacherExplanation:
-            'A steel ship floats even though solid steel sinks because its hollow shape traps air, making its *average* density less than that of water.',
+            'That is also why a heavy solid iron ball sinks instantly, yet the same mass of iron shaped like a wide bowl floats easily.',
+          visualHint: 'floating-sinking',
         },
       ],
       diagram: {
@@ -401,6 +409,7 @@ export function buildFallbackBoardLesson(
           boardText: 'Substitute each root back into the **original** equation. For word problems involving length, time, or people, reject physically impossible negative answers.',
           formulaOrKeyRule: 'Verify both roots & check context units',
           teacherExplanation: 'In real-life garden or area problems, a negative length must be rejected explicitly with a brief reason.',
+          visualHint: 'quadratic-parabola',
         },
       ],
       diagram: {
@@ -459,6 +468,7 @@ export function buildFallbackBoardLesson(
             '**Photosynthesis** is the process by which green plants make glucose (organic food) from carbon dioxide and water using sunlight energy trapped by chlorophyll.\n\n**Word equation:**\nCarbon dioxide + Water → Glucose + Oxygen',
           formulaOrKeyRule: '6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂ (light, chlorophyll)',
           teacherExplanation: 'Oxygen is released as a useful by-product that animals and humans depend on for respiration.',
+          visualHint: 'photosynthesis-leaf',
         },
         {
           stepNumber: 2,
@@ -531,6 +541,7 @@ export function buildFallbackBoardLesson(
             'Acids have **pH 1–6** and turn blue litmus **red**. Bases/alkalis have **pH 8–14** and turn red litmus **blue**. Pure water is neutral (**pH 7**).',
           formulaOrKeyRule: 'pH < 7: Acid | pH = 7: Neutral | pH > 7: Alkali',
           teacherExplanation: 'Universal indicator gives a full colour range from red (strong acid) through green (neutral) to purple (strong alkali).',
+          visualHint: 'ph-scale',
         },
         {
           stepNumber: 2,
@@ -723,4 +734,75 @@ export function buildFallbackBoardLesson(
       expectedAnswer: `Any accurate definition of ${cleanTopic} paired with a relevant Ugandan application.`,
     },
   };
+}
+
+/**
+ * Smart offline / static-host lesson Q&A helper so the "Ask a Question" section
+ * on the Teaching Board ALWAYS answers students clearly even without a live backend.
+ */
+export function answerBoardQuestionLocally(params: {
+  question: string;
+  lesson: TeachingBoardLesson;
+  activeStep: TeachingBoardStep | undefined;
+  subject: string;
+  topic: string;
+}): string {
+  const q = params.question.toLowerCase().trim();
+  const { lesson, activeStep, topic } = params;
+  const isDensity = topic.toLowerCase().includes('density');
+
+  if (isDensity) {
+    if (q.includes('1000') || q.includes('1,000') || q.includes('convert') || q.includes('unit')) {
+      return `**Why do we multiply by 1,000 when changing g/cm³ to kg/m³?**\n\nLook at both units separately:\n- \`1 kg = 1,000 g\`\n- \`1 m = 100 cm\`, so \`1 m³ = 100 × 100 × 100 = 1,000,000 cm³\`.\n\nIf **1 cm³** of water has mass **1 g**, then a giant **1 m³** tank (1,000,000 cm³) holds **1,000,000 g** of water. Divide by 1,000 to change grams to kilograms: **1,000,000 ÷ 1,000 = 1,000 kg**!\n\n- **g/cm³ → kg/m³:** multiply by **1,000**\n- **kg/m³ → g/cm³:** divide by **1,000**\n- Example: \`2.5 g/cm³ = 2,500 kg/m³\`.`;
+    }
+    if (q.includes('ship') || q.includes('boat') || q.includes('float') || q.includes('sink')) {
+      return `**Why does a steel ship float when a small stone or iron nail sinks?**\n\nFloating depends on **average density**, not just the material:\n- A solid stone has no trapped air → its density (about **2.5 g/cm³**) is **greater** than water (**1.0 g/cm³**), so it sinks.\n- A ship is shaped like a big **hollow bowl** filled mostly with **air**. Air makes the total volume huge while keeping mass relatively small, so **average density = total mass ÷ total volume < 1.0 g/cm³** — it floats!`;
+    }
+    if (q.includes('v1') || q.includes('v2') || q.includes('stone') || q.includes('cylinder') || q.includes('displace') || q.includes('irregular')) {
+      return `**How does V₁ and V₂ find the stone’s volume?**\n\n- **V₁** is the water level **before** putting the stone in (e.g., \`40 cm³\`).\n- **V₂** is the water level **after** lowering the stone completely under water (e.g., \`100 cm³\`).\n- The stone pushes water up by its own exact size, so **Volume of stone = V₂ − V₁** (\`100 − 40 = 60 cm³\`).\n- Tip: Read at the **bottom of the curved meniscus** at eye level and weigh the stone while **dry**!`;
+    }
+    if (q.includes('rearrange') || q.includes('triangle') || q.includes('find mass') || q.includes('find volume')) {
+      return `**Easy way to rearrange the density formula:**\n\nPut **m** on top, and **ρ** and **V** side by side at the bottom:\n- Want **density (ρ)**? \`ρ = m ÷ V\`\n- Want **mass (m)**? \`m = ρ × V\`\n- Want **volume (V)**? \`V = m ÷ ρ\`\n\n**Quick test:** If oil has density \`0.8 g/cm³\` and volume \`10 cm³\`, mass = \`0.8 × 10 = 8 g\`.`;
+    }
+    if (q.includes('mass') && q.includes('volume')) {
+      return `**Mass vs Volume vs Density (simple picture):**\n\n- **Mass (m):** how much *stuff* is inside (measured on a balance in g or kg).\n- **Volume (V):** how much *space* it takes up (cm³, m³, or litres).\n- **Density (ρ):** how *tightly packed* the mass is inside each unit of space (\`ρ = m ÷ V\`).`;
+    }
+  }
+
+  if (q.includes('simple') || q.includes('simpler') || q.includes('don’t understand') || q.includes("don't understand") || q.includes('confused')) {
+    if (activeStep) {
+      return `**Let’s simplify Step ${activeStep.stepNumber}: ${activeStep.heading}**\n\nIn the simplest words:\n${activeStep.teacherExplanation}\n\n**One rule to remember:** \`${activeStep.formulaOrKeyRule}\`\n\nRead just that single rule aloud, look at the diagram above, and ask me if any word inside it still feels tricky!`;
+    }
+  }
+
+  if (q.includes('mistake') || q.includes('wrong') || q.includes('lose mark')) {
+    const mistakes = lesson.commonMistakes?.length
+      ? lesson.commonMistakes.map((m) => `- ${m}`).join('\n')
+      : '- Always double-check units, definitions, and link back to the scenario.';
+    return `**Common mistakes to avoid on ${lesson.title}:**\n\n${mistakes}`;
+  }
+
+  if (q.includes('example') || q.includes('worked') || q.includes('how to solve')) {
+    const ws = lesson.workedExample.workingSteps.map((s, i) => `${i + 1}. ${s}`).join('\n');
+    return `**Worked Example — ${lesson.workedExample.title || topic}:**\n\n*Problem:* ${lesson.workedExample.problem}\n\n${ws}\n\n**Final Answer:** ${lesson.workedExample.finalAnswer}`;
+  }
+
+  if (lesson.keyTerms?.length) {
+    const matchedTerm = lesson.keyTerms.find((t) => q.includes(t.term.toLowerCase().split(' ')[0]));
+    if (matchedTerm) {
+      return `**${matchedTerm.term}:** ${matchedTerm.meaning}\n\n${activeStep ? `**How it fits Step ${activeStep.stepNumber}:** ${activeStep.teacherExplanation}` : ''}`;
+    }
+  }
+
+  if (q.includes('why') || q.includes('rule') || q.includes('formula')) {
+    if (activeStep) {
+      return `**Why this rule works (${activeStep.heading}):**\n\n**Rule:** \`${activeStep.formulaOrKeyRule}\`\n\n${activeStep.teacherExplanation}\n\n${lesson.realLifeConnection ? `**Real-life Uganda link:** ${lesson.realLifeConnection}` : ''}`;
+    }
+  }
+
+  return `**Here is how to understand "${params.question.trim()}" in ${topic}:**\n\n${
+    activeStep
+      ? `- **Current Step (${activeStep.heading}):** ${activeStep.teacherExplanation}\n- **Key Rule:** \`${activeStep.formulaOrKeyRule}\`\n`
+      : ''
+  }- **Worked Example Idea:** ${lesson.workedExample.finalAnswer}\n- **Try next:** Ask *"Explain simpler"*, *"Why does this rule work?"*, *"Give another example"*, or name the exact word/symbol confusing you.\n\n*(Tip: Connect to the live server for full open-ended AI tutoring on any question!)*`;
 }
