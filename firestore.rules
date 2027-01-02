@@ -83,6 +83,18 @@ service cloud.firestore {
       );
     }
 
+    function isValidOptionalAvatar(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is string &&
+        data[key].size() <= maxLen &&
+        (
+          data[key].size() == 0 ||
+          (data[key].size() <= 300 && data[key].matches('^https?://[^\\s]+$')) ||
+          data[key].matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
     function isValidOptionalList(data, key, maxLen) {
       return !(key in data) || (
         data[key] is list &&
@@ -1046,7 +1058,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'username', 'photoURL', 'bio', 'role', 'classLevel', 'interests', 'joinDate', 'totalXP', 'weeklyXP', 'weeklyPeriodKey', 'monthlyXP', 'monthlyPeriodKey', 'level', 'badges', 'contributionCount', 'activitiesCompleted', 'lessonPlansCount', 'quizzesCompleted', 'onlineStatusEnabled', 'lastActiveAtMs', 'showOnLeaderboard', 'showActivityPublicly', 'isSuspended', 'suspensionReason', 'notificationPrefs', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 48
-        && isValidOptionalUrl(data, 'photoURL', 300)
+        && isValidOptionalAvatar(data, 'photoURL', 24000)
         && isValidOptionalString(data, 'bio', 280)
         && data.role in ['student', 'teacher', 'admin']
         && isValidOptionalString(data, 'classLevel', 20)
@@ -1092,7 +1104,7 @@ service cloud.firestore {
         && isValidId(data.senderId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 48
         && data.senderRole in ['student', 'teacher', 'admin']
-        && isValidOptionalUrl(data, 'senderPhotoURL', 300)
+        && isValidOptionalAvatar(data, 'senderPhotoURL', 24000)
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
         && isValidOptionalString(data, 'replyToId', 128)
         && isValidOptionalString(data, 'replyToName', 48)
@@ -1168,7 +1180,7 @@ service cloud.firestore {
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 48
         && data.authorRole in ['student', 'teacher', 'admin']
-        && isValidOptionalUrl(data, 'authorPhotoURL', 300)
+        && isValidOptionalAvatar(data, 'authorPhotoURL', 24000)
         && data.postType in ['achievement', 'level_up', 'discussion', 'resource', 'announcement']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 1200
@@ -1207,13 +1219,61 @@ service cloud.firestore {
         && isValidId(data.recipientId)
         && isValidOptionalString(data, 'actorId', 128)
         && isValidOptionalString(data, 'actorName', 48)
-        && data.type in ['reply', 'reaction', 'achievement', 'level_up', 'leaderboard', 'announcement', 'moderation']
+        && data.type in ['reply', 'reaction', 'direct_message', 'achievement', 'level_up', 'leaderboard', 'announcement', 'moderation']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 300
         && isValidOptionalString(data, 'targetPage', 40)
         && isValidOptionalString(data, 'targetRef', 128)
         && data.read is bool
         && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityRoomStatus(data) {
+      return data.keys().hasAll(['roomId', 'roomName', 'lastMessageId', 'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageExcerpt', 'lastMessageAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'roomName', 'lastMessageId', 'lastMessageSenderId', 'lastMessageSenderName', 'lastMessageExcerpt', 'lastMessageAtMs', 'updatedAt'])
+        && isValidId(data.roomId) && data.roomId.size() <= 64
+        && data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 80
+        && data.lastMessageId is string && data.lastMessageId.size() >= 1 && data.lastMessageId.size() <= 128
+        && isValidId(data.lastMessageSenderId)
+        && data.lastMessageSenderName is string && data.lastMessageSenderName.size() >= 1 && data.lastMessageSenderName.size() <= 48
+        && data.lastMessageExcerpt is string && data.lastMessageExcerpt.size() <= 140
+        && data.lastMessageAtMs is int && data.lastMessageAtMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectThread(data) {
+      return data.keys().hasAll(['participants', 'participantInfo', 'lastMessageText', 'lastMessageSenderId', 'lastMessageAtMs', 'lastReadAtMs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['participants', 'participantInfo', 'lastMessageText', 'lastMessageSenderId', 'lastMessageAtMs', 'lastReadAtMs', 'createdAt', 'updatedAt'])
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[0].size() >= 1 && data.participants[0].size() <= 128
+        && data.participants[1] is string && data.participants[1].size() >= 1 && data.participants[1].size() <= 128
+        && data.participants[0] != data.participants[1]
+        && data.participantInfo is map
+        && data.lastMessageText is string && data.lastMessageText.size() <= 160
+        && data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128
+        && data.lastMessageAtMs is int && data.lastMessageAtMs >= 0
+        && data.lastReadAtMs is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll(['threadId', 'senderId', 'senderName', 'senderRole', 'text', 'edited', 'deleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['threadId', 'senderId', 'senderName', 'senderRole', 'text', 'edited', 'deleted', 'createdAt', 'updatedAt'])
+        && isValidId(data.threadId) && data.threadId.size() <= 128
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 48
+        && data.senderRole in ['student', 'teacher', 'admin']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
+        && data.edited is bool
+        && data.deleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isDirectThreadParticipant(threadId) {
+      return exists(/databases/$(database)/documents/directThreads/$(threadId))
+        && request.auth.uid in get(/databases/$(database)/documents/directThreads/$(threadId)).data.participants;
     }
 
     function isValidCommunityConfig(data) {
@@ -1504,7 +1564,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (incoming().recipientId == request.auth.uid && incoming().type in ['achievement', 'level_up', 'leaderboard'])
-          || (incoming().actorId == request.auth.uid && incoming().type in ['reply', 'reaction'] && isNotSuspended())
+          || (incoming().actorId == request.auth.uid && incoming().type in ['reply', 'reaction', 'direct_message'] && isNotSuspended())
         );
       allow update: if isValidId(notifId) && isVerified()
         && isValidNotification(incoming())
@@ -1513,6 +1573,85 @@ service cloud.firestore {
         && (isOwner(existing().recipientId) || isAdmin())
         && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isValidId(notifId) && isVerified() && (isOwner(existing().recipientId) || isAdmin());
+    }
+
+    // Compact latest-message status per public discussion room (unread alerts for all signed-in users)
+    match /communityRoomStatus/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(roomId) && isVerified() && isNotSuspended() && isRoomWritable(roomId)
+        && isValidCommunityRoomStatus(incoming())
+        && incoming().roomId == roomId
+        && incoming().lastMessageSenderId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerified() && isNotSuspended() && isRoomWritable(roomId)
+        && isValidCommunityRoomStatus(incoming())
+        && incoming().roomId == roomId
+        && incoming().lastMessageSenderId == request.auth.uid
+        && incoming().lastMessageAtMs >= existing().lastMessageAtMs
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(roomId) && isVerified() && isAdmin();
+    }
+
+    // Private 1-to-1 study conversation threads (participant-scoped + admin review)
+    match /directThreads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn()
+        && (request.auth.uid in existing().participants || isAdmin());
+      allow list: if isSignedIn()
+        && (request.auth.uid in existing().participants || isAdmin());
+      allow create: if isValidId(threadId) && isVerified() && isNotSuspended()
+        && isValidDirectThread(incoming())
+        && request.auth.uid in incoming().participants
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(threadId) && isVerified()
+        && isValidDirectThread(incoming())
+        && incoming().participants == existing().participants
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid in existing().participants
+            && isNotSuspended()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantInfo', 'lastMessageText', 'lastMessageSenderId', 'lastMessageAtMs', 'lastReadAtMs', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(threadId) && isVerified() && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn()
+          && (isDirectThreadParticipant(threadId) || isAdmin());
+        allow list: if isSignedIn()
+          && (isDirectThreadParticipant(threadId) || isAdmin());
+        allow create: if isValidId(threadId) && isValidId(messageId) && isVerified() && isNotSuspended()
+          && isDirectThreadParticipant(threadId)
+          && isValidDirectMessage(incoming())
+          && incoming().threadId == threadId
+          && incoming().senderId == request.auth.uid
+          && incoming().edited == false
+          && incoming().deleted == false
+          && (incoming().senderRole != 'admin' || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(threadId) && isValidId(messageId) && isVerified()
+          && isValidDirectMessage(incoming())
+          && incoming().threadId == existing().threadId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'updatedAt']))
+            || (
+              isOwner(existing().senderId)
+              && existing().deleted == false
+              && isNotSuspended()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(threadId) && isValidId(messageId) && isVerified()
+          && (isOwner(existing().senderId) || isAdmin());
+      }
     }
 
     // Admin-editable community XP rules, caps & leaderboard config

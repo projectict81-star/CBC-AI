@@ -9,6 +9,12 @@ import {
   type UserRole,
 } from '../shared/curriculumData';
 import { useAuth } from '../lib/authContext';
+import { AvatarUploadField } from '../components/AvatarUploadField';
+import {
+  ensureCommunityProfile,
+  getCommunityProfile,
+  updateCommunityProfileDetails,
+} from '../lib/communityDb';
 
 export function ProfilePage({
   darkMode,
@@ -31,6 +37,8 @@ export function ProfilePage({
   );
   const [schoolName, setSchoolName] = useState(profile?.schoolName || '');
   const [primarySubject, setPrimarySubject] = useState(profile?.primarySubject || 'Mathematics');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +54,54 @@ export function ProfilePage({
       setPrimarySubject(profile.primarySubject || 'Mathematics');
     }
   }, [profile]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setAvatarUrl('');
+      return;
+    }
+    setAvatarUrl(user.photoURL || '');
+    void getCommunityProfile(user.uid)
+      .then((community) => {
+        if (!active || !community) return;
+        setAvatarUrl(community.photoURL || '');
+      })
+      .catch(() => {
+        // Ignore silent read error on initial profile load
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  async function handleAvatarChange(nextPhoto: string) {
+    if (!user) return;
+    setSavingAvatar(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const ensured = await ensureCommunityProfile({
+        uid: user.uid,
+        displayName: displayName || profile?.displayName || user.displayName || 'CBC Learner',
+        photoURL: nextPhoto || undefined,
+        role: isAdmin && role === 'admin' ? 'admin' : role === 'teacher' ? 'teacher' : 'student',
+        classLevel,
+        isAdmin,
+      });
+      if ((ensured.photoURL || '') !== nextPhoto) {
+        await updateCommunityProfileDetails(user.uid, { photoURL: nextPhoto });
+      }
+      setAvatarUrl(nextPhoto);
+      setNotice(nextPhoto ? 'Profile photo updated!' : 'Profile photo removed.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update profile photo.';
+      setError(msg);
+      throw err;
+    } finally {
+      setSavingAvatar(false);
+    }
+  }
 
   function handleLevelChange(next: EducationLevel) {
     setEducationLevel(next);
@@ -144,6 +200,15 @@ export function ProfilePage({
               Sign out
             </button>
           </div>
+
+          <AvatarUploadField
+            value={avatarUrl}
+            displayName={displayName || profile?.displayName || user.displayName || 'CBC Learner'}
+            onChange={handleAvatarChange}
+            saving={savingAvatar}
+            label="Profile Photo"
+            helperText="Upload directly from your phone gallery or computer (JPG, PNG, WebP, or GIF). Changes save automatically and appear across Community, Chat, and the Leaderboard."
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

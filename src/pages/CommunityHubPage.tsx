@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  MessageCircle,
   MessageSquare,
   ShieldCheck,
   Trophy,
@@ -12,10 +13,21 @@ import {
   awardCommunityXp,
   ensureCommunityProfile,
   getCommunityProfile,
+  subscribeAllRoomStatuses,
+  subscribeMyDirectThreads,
   type CommunityProfileRecord,
+  type CommunityRoomStatusRecord,
 } from '../lib/communityDb';
-import { computeLevelFromXP, type CommunityTab } from '../shared/communityTypes';
+import {
+  COMMUNITY_OPEN_EVENT,
+  computeLevelFromXP,
+  readRoomLastSeenMap,
+  ROOM_SEEN_EVENT,
+  type CommunityRole,
+  type CommunityTab,
+} from '../shared/communityTypes';
 import { CommunityChatView } from '../components/community/CommunityChatView';
+import { DirectMessagesView } from '../components/community/DirectMessagesView';
 import { LeaderboardView } from '../components/community/LeaderboardView';
 import { ActivityFeedView } from '../components/community/ActivityFeedView';
 import { CommunityProfilesView } from '../components/community/CommunityProfilesView';
@@ -38,10 +50,64 @@ export function CommunityHubPage({
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [toast, setToast] = useState<AchievementToastItem | null>(null);
+  const [roomStatuses, setRoomStatuses] = useState<CommunityRoomStatusRecord[]>([]);
+  const [seenMap, setSeenMap] = useState<Record<string, number>>(() => readRoomLastSeenMap());
+  const [unreadDmCount, setUnreadDmCount] = useState(0);
+  const [targetRoomId, setTargetRoomId] = useState<string | null>(null);
+  const [targetThreadId, setTargetThreadId] = useState<string | null>(null);
+  const [targetDmUser, setTargetDmUser] = useState<{
+    uid: string;
+    username: string;
+    role: CommunityRole;
+  } | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!user) {
+      setRoomStatuses([]);
+      setUnreadDmCount(0);
+      return;
+    }
+    const unsubRooms = subscribeAllRoomStatuses(setRoomStatuses);
+    const unsubDms = subscribeMyDirectThreads(user.uid, (threads) => {
+      const unread = threads.filter(
+        (t) =>
+          t.lastMessageSenderId &&
+          t.lastMessageSenderId !== user.uid &&
+          t.lastMessageAtMs > (t.lastReadAtMs?.[user.uid] || 0)
+      ).length;
+      setUnreadDmCount(unread);
+    });
+    const onSeen = () => setSeenMap(readRoomLastSeenMap());
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: CommunityTab; roomId?: string; threadId?: string }>).detail;
+      if (!detail) return;
+      if (detail.tab) setTab(detail.tab);
+      if (detail.roomId) setTargetRoomId(detail.roomId);
+      if (detail.threadId) setTargetThreadId(detail.threadId);
+    };
+    window.addEventListener(ROOM_SEEN_EVENT, onSeen);
+    window.addEventListener(COMMUNITY_OPEN_EVENT, onOpen);
+    return () => {
+      unsubRooms();
+      unsubDms();
+      window.removeEventListener(ROOM_SEEN_EVENT, onSeen);
+      window.removeEventListener(COMMUNITY_OPEN_EVENT, onOpen);
+    };
+  }, [user]);
+
+  const handleMessageUser = useCallback(
+    (target: { uid: string; username: string; role: CommunityRole }) => {
+      if (!user || target.uid === user.uid) return;
+      setTargetDmUser(target);
+      setTargetThreadId(null);
+      setTab('messages');
+    },
+    [user]
+  );
 
   const refreshMyCommunityProfile = useCallback(async () => {
     if (!user) {
@@ -160,7 +226,7 @@ export function CommunityHubPage({
             Emails and private grades stay private
           </span>
           <span aria-hidden="true">·</span>
-          <span>No private DMs by default</span>
+          <span>Moderated rooms &amp; safe 1-to-1 messages</span>
         </div>
         <button
           type="button"
@@ -222,11 +288,26 @@ export function CommunityHubPage({
         <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl min-w-max">
           {(
             [
-              { id: 'chat', label: 'Community Chat', icon: MessageSquare },
-              { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-              { id: 'feed', label: 'Activity Feed', icon: Activity },
-              { id: 'profiles', label: 'User Profiles', icon: Users },
-            ] as Array<{ id: CommunityTab; label: string; icon: typeof MessageSquare }>
+              {
+                id: 'chat',
+                label: 'Community Chat',
+                icon: MessageSquare,
+                badge: roomStatuses.filter(
+                  (s) =>
+                    s.lastMessageSenderId !== user.uid &&
+                    (s.lastMessageAtMs || 0) > (seenMap[s.roomId] || 0)
+                ).length,
+              },
+              {
+                id: 'messages',
+                label: 'Messages',
+                icon: MessageCircle,
+                badge: unreadDmCount,
+              },
+              { id: 'leaderboard', label: 'Leaderboard', icon: Trophy, badge: 0 },
+              { id: 'feed', label: 'Activity Feed', icon: Activity, badge: 0 },
+              { id: 'profiles', label: 'User Profiles', icon: Users, badge: 0 },
+            ] as Array<{ id: CommunityTab; label: string; icon: typeof MessageSquare; badge: number }>
           ).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -243,6 +324,11 @@ export function CommunityHubPage({
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                    {item.badge > 9 ? '9+' : item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -272,9 +358,23 @@ export function CommunityHubPage({
               currentUid={user.uid}
               myProfile={communityProfile}
               isAdmin={isAdmin}
+              initialRoomId={targetRoomId}
+              roomStatuses={roomStatuses}
+              onMessageUser={handleMessageUser}
               onContributionXp={(roomId, msgId) =>
                 void handleContributionXp(`msg_${roomId}_${msgId}`, 'Helpful chat contribution')
               }
+            />
+          )}
+          {tab === 'messages' && (
+            <DirectMessagesView
+              currentUid={user.uid}
+              myProfile={communityProfile}
+              isAdmin={isAdmin}
+              initialThreadId={targetThreadId}
+              initialTargetUser={targetDmUser}
+              onClearInitialTarget={() => setTargetDmUser(null)}
+              onThreadsUpdated={setUnreadDmCount}
             />
           )}
           {tab === 'leaderboard' && (
@@ -304,6 +404,9 @@ export function CommunityHubPage({
               selectedProfile={selectedProfile}
               onSelectProfile={setSelectedProfile}
               onProfileUpdated={refreshMyCommunityProfile}
+              onMessageUser={(p) =>
+                handleMessageUser({ uid: p.uid, username: p.username, role: p.role })
+              }
             />
           )}
         </>

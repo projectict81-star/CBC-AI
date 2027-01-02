@@ -1,6 +1,6 @@
 export type CommunityRole = 'student' | 'teacher' | 'admin';
 
-export type CommunityTab = 'chat' | 'leaderboard' | 'feed' | 'profiles';
+export type CommunityTab = 'chat' | 'messages' | 'leaderboard' | 'feed' | 'profiles';
 
 export type XpActivityType =
   | 'learning_activity'
@@ -31,6 +31,7 @@ export type ActivityPostType =
 export type NotificationType =
   | 'reply'
   | 'reaction'
+  | 'direct_message'
   | 'achievement'
   | 'level_up'
   | 'leaderboard'
@@ -418,19 +419,106 @@ export function isValidHttpUrl(url: string): boolean {
   }
 }
 
+export const AVATAR_HTTP_URL_MAX_LENGTH = 300;
+export const AVATAR_MAX_LENGTH = 24000;
+export const AVATAR_DATA_URL_REGEX = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function isValidAvatarDataUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= AVATAR_MAX_LENGTH &&
+    AVATAR_DATA_URL_REGEX.test(trimmed)
+  );
+}
+
+export function isValidAvatarValue(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (isValidAvatarDataUrl(trimmed)) return true;
+  if (trimmed.length <= AVATAR_HTTP_URL_MAX_LENGTH && !/\s/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function sanitizeAvatarUrl(raw?: string): string {
   if (!raw) return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  if (isValidAvatarDataUrl(trimmed)) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString().slice(0, 300);
+      const normalized = parsed.toString();
+      if (normalized.length <= AVATAR_HTTP_URL_MAX_LENGTH && !/\s/.test(normalized)) {
+        return normalized;
+      }
     }
   } catch {
     // Reject invalid URLs
   }
   return '';
+}
+
+export function makeDirectThreadId(uidA: string, uidB: string): string {
+  const [first, second] = [uidA.trim(), uidB.trim()].sort();
+  return `dm_${first}_${second}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+}
+
+export const ROOM_READ_TRACK_KEY = 'ug_cbc_room_last_seen_v1';
+export const ROOM_SEEN_EVENT = 'cbc-room-seen';
+export const COMMUNITY_OPEN_EVENT = 'cbc-community-open';
+
+export function readRoomLastSeenMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(ROOM_READ_TRACK_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveRoomLastSeen(roomId: string, ms: number): void {
+  try {
+    const current = readRoomLastSeenMap();
+    const prev = current[roomId] || 0;
+    const next = Math.max(prev, ms);
+    current[roomId] = next;
+    localStorage.setItem(ROOM_READ_TRACK_KEY, JSON.stringify(current));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ROOM_SEEN_EVENT, { detail: { roomId, ms: next } }));
+    }
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function saveAllRoomsLastSeen(updates: Record<string, number>): void {
+  try {
+    const current = readRoomLastSeenMap();
+    let changed = false;
+    for (const [roomId, ms] of Object.entries(updates)) {
+      if (ms > (current[roomId] || 0)) {
+        current[roomId] = ms;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    localStorage.setItem(ROOM_READ_TRACK_KEY, JSON.stringify(current));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ROOM_SEEN_EVENT, { detail: { all: true } }));
+    }
+  } catch {
+    // Ignore storage issues
+  }
 }
 
 export function formatRelativeTime(ms: number): string {

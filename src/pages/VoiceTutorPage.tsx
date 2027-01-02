@@ -57,6 +57,11 @@ import {
   type VoiceTranscriptTurn,
 } from '../shared/voiceTutorTypes';
 import { isLikelyStaticHost } from '../shared/apiBase';
+import {
+  buildLocalVoiceReply,
+  getBrowserVoiceGreeting,
+  type LocalVoiceQuizState,
+} from '../shared/offlineVoiceTutor';
 
 type SessionPhase = 'idle' | 'connecting' | 'listening' | 'speaking' | 'muted' | 'reconnecting' | 'error';
 
@@ -109,6 +114,7 @@ export function VoiceTutorPage() {
   const [backendStatus, setBackendStatus] = useState<VoiceStatusResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [browserVoiceMode, setBrowserVoiceMode] = useState<boolean>(false);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [aiSpeaking, setAiSpeaking] = useState<boolean>(false);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
@@ -148,6 +154,10 @@ export function VoiceTutorPage() {
   const userRef = useRef(user);
   const speedRef = useRef(speed);
   const transcriptLengthRef = useRef(0);
+  const browserVoiceModeRef = useRef(false);
+  const browserQuizRef = useRef<LocalVoiceQuizState | null>(null);
+  const recognitionRef = useRef<{ start: () => void; stop: () => void; abort?: () => void } | null>(null);
+  const browserWaveTimerRef = useRef<number | null>(null);
 
   saveTranscriptRef.current = saveTranscript;
   phaseRef.current = phase;
@@ -156,6 +166,7 @@ export function VoiceTutorPage() {
   userRef.current = user;
   speedRef.current = speed;
   transcriptLengthRef.current = transcript.length;
+  browserVoiceModeRef.current = browserVoiceMode;
 
   const activeModeDef = useMemo(
     () => VOICE_LEARNING_MODES.find((m) => m.id === mode) ?? VOICE_LEARNING_MODES[0],
@@ -309,6 +320,30 @@ export function VoiceTutorPage() {
         }
       }
 
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort?.();
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore stop errors
+        }
+        recognitionRef.current = null;
+      }
+      if (browserWaveTimerRef.current !== null) {
+        window.clearInterval(browserWaveTimerRef.current);
+        browserWaveTimerRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore synth cancel errors
+        }
+      }
+      browserVoiceModeRef.current = false;
+      browserQuizRef.current = null;
+      setBrowserVoiceMode(false);
+
       if (audioRef.current) {
         audioRef.current.dispose();
         audioRef.current = null;
@@ -400,22 +435,295 @@ export function VoiceTutorPage() {
     }
   }, []);
 
+  const startBrowserRecognition = useCallback(
+    (onSpeech: (text: string) => void) => {
+      const win = window as unknown as {
+        SpeechRecognition?: new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+          onerror: ((ev: { error?: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+          abort: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+          onerror: ((ev: { error?: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+          abort: () => void;
+        };
+      };
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        setNoticeMsg(
+          'Browser dictation is not available on this device — type your question below and the tutor will answer aloud!'
+        );
+        return false;
+      }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore
+        }
+      }
+      try {
+        const rec = new SpeechRec();
+        rec.lang = language === 'sw' ? 'sw-KE' : language === 'lg' ? 'en-UG' : 'en-GB';
+        rec.continuous = false;
+        rec.interimResults = false;
+        rec.onresult = (ev) => {
+          let spoken = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            if (ev.results[i]?.isFinal) {
+              spoken += ` ${ev.results[i][0]?.transcript || ''}`;
+            }
+          }
+          const clean = spoken.trim();
+          if (clean) onSpeech(clean);
+        };
+        rec.onerror = (ev) => {
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            setMicMuted(true);
+            setPhase('muted');
+            setNoticeMsg('Microphone access was blocked. Allow microphone permission or type below.');
+          }
+        };
+        rec.onend = () => {
+          if (
+            browserVoiceModeRef.current &&
+            !userEndedRef.current &&
+            !micMutedRef.current &&
+            !aiSpeakingRef.current
+          ) {
+            window.setTimeout(() => {
+              if (
+                browserVoiceModeRef.current &&
+                !userEndedRef.current &&
+                !micMutedRef.current &&
+                !aiSpeakingRef.current
+              ) {
+                try {
+                  rec.start();
+                } catch {
+                  // Ignore duplicate start race
+                }
+              }
+            }, 250);
+          }
+        };
+        recognitionRef.current = rec;
+        rec.start();
+        return true;
+      } catch {
+        setNoticeMsg('Tap Unmute or type your question below to talk with Browser Voice Practice Mode.');
+        return false;
+      }
+    },
+    [language]
+  );
+
+  const speakBrowserText = useCallback(
+    (text: string, onResumeListen: () => void) => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore
+        }
+      }
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setAiSpeaking(false);
+        setPhase(micMutedRef.current ? 'muted' : 'listening');
+        onResumeListen();
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = speedRef.current;
+      utter.lang = language === 'sw' ? 'sw-KE' : language === 'lg' ? 'en-UG' : 'en-GB';
+      utter.onstart = () => {
+        setAiSpeaking(true);
+        if (browserVoiceModeRef.current && !userEndedRef.current) setPhase('speaking');
+      };
+      utter.onend = () => {
+        setAiSpeaking(false);
+        if (browserVoiceModeRef.current && !userEndedRef.current) {
+          setPhase(micMutedRef.current ? 'muted' : 'listening');
+          onResumeListen();
+        }
+      };
+      utter.onerror = () => {
+        setAiSpeaking(false);
+        if (browserVoiceModeRef.current && !userEndedRef.current) {
+          setPhase(micMutedRef.current ? 'muted' : 'listening');
+          onResumeListen();
+        }
+      };
+      setAiSpeaking(true);
+      setPhase('speaking');
+      window.speechSynthesis.speak(utter);
+    },
+    [language]
+  );
+
+  const handleBrowserUserTurnRef = useRef<(text: string) => void>(() => {});
+
+  const handleBrowserUserTurn = useCallback(
+    (message: string) => {
+      const clean = message.trim();
+      if (!clean || !browserVoiceModeRef.current) return;
+      const userTurnId = makeTurnId('u');
+      setTranscript((prev) => [
+        ...prev,
+        { id: userTurnId, role: 'user', text: clean, timestampMs: Date.now() },
+      ]);
+      if (saveTranscriptRef.current && userRef.current?.emailVerified && firestoreSessionIdRef.current) {
+        saveVoiceTurnRecord(userRef.current.uid, firestoreSessionIdRef.current, {
+          role: 'user',
+          text: clean,
+        }).catch(() => {});
+      }
+
+      const reply = buildLocalVoiceReply({
+        userText: clean,
+        mode,
+        subject,
+        educationLevel,
+        quizState: browserQuizRef.current,
+      });
+      browserQuizRef.current = reply.quizState;
+      const assistantTurnId = makeTurnId('a');
+      setTranscript((prev) => [
+        ...prev,
+        { id: assistantTurnId, role: 'assistant', text: reply.text, timestampMs: Date.now() },
+      ]);
+      if (saveTranscriptRef.current && userRef.current?.emailVerified && firestoreSessionIdRef.current) {
+        persistedTurnCountRef.current += 2;
+        saveVoiceTurnRecord(userRef.current.uid, firestoreSessionIdRef.current, {
+          role: 'assistant',
+          text: reply.text,
+        }).catch(() => {});
+        const durationSec = Math.max(
+          0,
+          Math.round((Date.now() - sessionStartedAtRef.current) / 1000)
+        );
+        updateVoiceSessionStats(firestoreSessionIdRef.current, {
+          durationSec,
+          turnCount: persistedTurnCountRef.current,
+        }).catch(() => {});
+      }
+
+      speakBrowserText(reply.text, () => {
+        if (!micMutedRef.current && browserVoiceModeRef.current && !userEndedRef.current) {
+          startBrowserRecognition((spoken) => handleBrowserUserTurnRef.current(spoken));
+        }
+      });
+    },
+    [educationLevel, mode, speakBrowserText, startBrowserRecognition, subject]
+  );
+
+  handleBrowserUserTurnRef.current = handleBrowserUserTurn;
+
+  const startBrowserVoiceSession = useCallback(async () => {
+    setBrowserVoiceMode(true);
+    browserVoiceModeRef.current = true;
+    setMicMuted(false);
+    setElapsedSec(0);
+    setExpiryWarningSec(null);
+    setActiveTab('transcript');
+    sessionStartedAtRef.current = Date.now();
+    persistedTurnCountRef.current = 0;
+    setPhase('listening');
+    setNoticeMsg(
+      'Browser Voice Practice Mode active (uses your device microphone & speaker directly on GitHub Pages).'
+    );
+
+    if (saveTranscriptRef.current && userRef.current?.emailVerified) {
+      createVoiceSessionRecord(userRef.current.uid, {
+        title: `${activeModeDef.shortLabel}: ${subject} (Browser Voice)`,
+        mode,
+        subject,
+        educationLevel,
+        language,
+        voiceName: 'Browser Speech',
+      })
+        .then((id) => {
+          firestoreSessionIdRef.current = id;
+        })
+        .catch(() => {});
+    }
+
+    if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    timerRef.current = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+
+    if (browserWaveTimerRef.current !== null) window.clearInterval(browserWaveTimerRef.current);
+    browserWaveTimerRef.current = window.setInterval(() => {
+      const p = phaseRef.current;
+      if (p === 'speaking' || p === 'listening') {
+        const amp = p === 'speaking' ? 0.65 : 0.3;
+        setWaveformBars((bars) =>
+          bars.map((_, idx) =>
+            Math.max(0.1, Math.min(0.95, amp * (0.35 + Math.abs(Math.sin(Date.now() / 180 + idx * 0.6)))))
+          )
+        );
+      } else {
+        setWaveformBars((bars) => bars.map(() => 0.1));
+      }
+    }, 140);
+
+    const greeting = getBrowserVoiceGreeting({
+      mode,
+      subject,
+      educationLevel,
+      language,
+    });
+    browserQuizRef.current = greeting.quizState;
+    setTranscript([
+      {
+        id: makeTurnId('a'),
+        role: 'assistant',
+        text: greeting.text,
+        timestampMs: Date.now(),
+      },
+    ]);
+    speakBrowserText(greeting.text, () => {
+      if (!micMutedRef.current && browserVoiceModeRef.current && !userEndedRef.current) {
+        startBrowserRecognition((spoken) => handleBrowserUserTurnRef.current(spoken));
+      }
+    });
+  }, [
+    activeModeDef.shortLabel,
+    educationLevel,
+    language,
+    mode,
+    speakBrowserText,
+    startBrowserRecognition,
+    subject,
+  ]);
+
   const handleStartConversation = useCallback(async () => {
     setErrorMsg(null);
     setNoticeMsg(null);
     userEndedRef.current = false;
 
-    if (!user) {
-      await signInWithGoogle();
+    if (isLikelyStaticHost() || (backendStatus && !backendStatus.available)) {
+      await startBrowserVoiceSession();
       return;
     }
 
-    if (isLikelyStaticHost() || (backendStatus && !backendStatus.available)) {
-      setErrorMsg(
-        backendStatus?.reason ||
-          'Live two-way voice requires the hosted backend server. Open the full Uganda CBC AI app server or configure VITE_API_BASE_URL.'
-      );
-      setPhase('error');
+    if (!user) {
+      await signInWithGoogle();
       return;
     }
 
@@ -618,6 +926,7 @@ export function VoiceTutorPage() {
     language,
     mode,
     signInWithGoogle,
+    startBrowserVoiceSession,
     startWaveformLoop,
     subject,
     user,
@@ -639,7 +948,19 @@ export function VoiceTutorPage() {
   const handleToggleMute = useCallback(() => {
     setMicMuted((prev) => {
       const next = !prev;
-      audioRef.current?.setMuted(next);
+      if (browserVoiceModeRef.current) {
+        if (next) {
+          try {
+            recognitionRef.current?.stop();
+          } catch {
+            // Ignore
+          }
+        } else if (!aiSpeakingRef.current) {
+          startBrowserRecognition((spoken) => handleBrowserUserTurnRef.current(spoken));
+        }
+      } else {
+        audioRef.current?.setMuted(next);
+      }
       setPhase((curr) => {
         if (curr === 'listening' || curr === 'muted') {
           return next ? 'muted' : 'listening';
@@ -648,12 +969,23 @@ export function VoiceTutorPage() {
       });
       return next;
     });
-  }, []);
+  }, [startBrowserRecognition]);
 
   const handleInterruptAi = useCallback(() => {
+    if (browserVoiceModeRef.current) {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      setAiSpeaking(false);
+      setPhase(micMutedRef.current ? 'muted' : 'listening');
+      if (!micMutedRef.current) {
+        startBrowserRecognition((spoken) => handleBrowserUserTurnRef.current(spoken));
+      }
+      return;
+    }
     audioRef.current?.interruptPlayback();
     void flushTurnToFirestore('assistant');
-  }, [flushTurnToFirestore]);
+  }, [flushTurnToFirestore, startBrowserRecognition]);
 
   const handleSpeedChange = useCallback((nextSpeed: number) => {
     setSpeed(nextSpeed);
@@ -664,6 +996,11 @@ export function VoiceTutorPage() {
     (overrideText?: string) => {
       const message = (overrideText ?? textInput).trim();
       if (!message) return;
+      if (browserVoiceModeRef.current) {
+        handleBrowserUserTurnRef.current(message);
+        if (!overrideText) setTextInput('');
+        return;
+      }
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         setNoticeMsg('Start a voice conversation first, then speak or send a prompt.');
@@ -836,18 +1173,17 @@ export function VoiceTutorPage() {
         </div>
       )}
 
-      {/* Static host / backend unavailable warning */}
+      {/* Static host / browser voice practice mode banner */}
       {(isLikelyStaticHost() || (backendStatus && !backendStatus.available)) && (
         <div
-          role="alert"
-          className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start gap-3 text-xs text-amber-950 dark:text-amber-100"
+          role="status"
+          className="rounded-xl border border-emerald-300/80 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 p-4 flex items-start gap-3 text-xs text-emerald-950 dark:text-emerald-100"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <Volume2 className="h-4 w-4 shrink-0 mt-0.5 text-[#0d6a45] dark:text-emerald-400" />
           <div className="space-y-1">
-            <p className="font-semibold">Live voice backend required</p>
+            <p className="font-semibold">Browser Voice Practice Mode is ready on GitHub Pages</p>
             <p className="leading-relaxed">
-              {backendStatus?.reason ||
-                'GitHub Pages only serves static files and cannot host the secure Gemini Live WebSocket backend. Open the hosted Node.js server app (or configure VITE_API_BASE_URL for your backend) to enable real-time voice conversations.'}
+              GitHub Pages only serves static files, so it cannot host the live WebSocket backend itself. Tap <strong>Start Conversation</strong> below to talk using your device&apos;s built-in microphone and speaker with CBC study explanations and spoken quizzes — or set <code className="px-1 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">VITE_API_BASE_URL</code> (and <code className="px-1 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">ALLOWED_ORIGINS</code> on the server) to connect full real-time Gemini Live voice.
             </p>
           </div>
         </div>

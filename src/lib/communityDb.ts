@@ -16,6 +16,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -31,6 +32,7 @@ import {
   getUtcDayKey,
   getUtcMonthKey,
   getUtcWeekKey,
+  makeDirectThreadId,
   sanitizeAvatarUrl,
   sanitizeCommunityUsername,
   type AchievementDef,
@@ -196,6 +198,48 @@ export interface NotificationRecord {
   createdAt?: Timestamp | null;
 }
 
+export interface CommunityRoomStatusRecord {
+  id: string;
+  roomId: string;
+  roomName: string;
+  lastMessageId: string;
+  lastMessageSenderId: string;
+  lastMessageSenderName: string;
+  lastMessageExcerpt: string;
+  lastMessageAtMs: number;
+  updatedAt?: Timestamp | null;
+}
+
+export interface DirectParticipantInfo {
+  username: string;
+  role: CommunityRole;
+}
+
+export interface DirectThreadRecord {
+  id: string;
+  participants: [string, string];
+  participantInfo: Record<string, DirectParticipantInfo>;
+  lastMessageText: string;
+  lastMessageSenderId: string;
+  lastMessageAtMs: number;
+  lastReadAtMs: Record<string, number>;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface DirectMessageRecord {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: CommunityRole;
+  text: string;
+  edited: boolean;
+  deleted: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 // =========================================================================
 // Helpers
 // =========================================================================
@@ -279,8 +323,7 @@ export async function ensureCommunityProfile(input: {
         : 'student';
     const rawUsername = sanitizeCommunityUsername(input.displayName, 'CBC Learner');
     const username = rawUsername.length >= 2 ? rawUsername.slice(0, 48) : 'CBC Learner';
-    const avatarRaw = sanitizeAvatarUrl(input.photoURL);
-    const avatar = avatarRaw && avatarRaw.length <= 300 && !/\s/.test(avatarRaw) ? avatarRaw : '';
+    const avatar = sanitizeAvatarUrl(input.photoURL);
     const safeClass = clip(input.classLevel, 20);
     const nowMs = Math.floor(Date.now());
 
@@ -568,19 +611,25 @@ export async function loadOlderRoomMessages(
 
 export async function sendCommunityMessage(input: {
   roomId: string;
+  roomName?: string;
   sender: { uid: string; username: string; role: CommunityRole; photoURL?: string };
   text: string;
   replyTo?: { id: string; senderId: string; senderName: string; text: string };
 }): Promise<string> {
   const id = generateSafeId('cmsg');
   const safeRoom = safeDocId(input.roomId, 'general');
+  const roomDef = DEFAULT_COMMUNITY_ROOMS.find((r) => r.id === safeRoom);
+  const safeRoomName = clip(input.roomName || roomDef?.name || safeRoom, 80);
+  const safeSenderName = sanitizeCommunityUsername(input.sender.username, 'CBC Learner');
   const avatar = sanitizeAvatarUrl(input.sender.photoURL);
+  const safeText = clip(input.text, 1500);
+  const nowMs = Math.floor(Date.now());
   const payload: Record<string, unknown> = {
     roomId: safeRoom,
     senderId: input.sender.uid,
-    senderName: sanitizeCommunityUsername(input.sender.username, 'CBC Learner'),
+    senderName: safeSenderName,
     senderRole: input.sender.role,
-    text: clip(input.text, 1500),
+    text: safeText,
     edited: false,
     deleted: false,
     createdAt: serverTimestamp(),
@@ -594,15 +643,26 @@ export async function sendCommunityMessage(input: {
   }
   try {
     await setDoc(doc(db, 'communityRooms', safeRoom, 'messages', id), payload);
+    // Update single compact room status doc so all users who haven't seen this room are alerted
+    void setDoc(doc(db, 'communityRoomStatus', safeRoom), {
+      roomId: safeRoom,
+      roomName: safeRoomName,
+      lastMessageId: id,
+      lastMessageSenderId: input.sender.uid,
+      lastMessageSenderName: safeSenderName,
+      lastMessageExcerpt: clip(safeText, 140),
+      lastMessageAtMs: nowMs,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
     // Create reply notification if replying to someone else
     if (input.replyTo && input.replyTo.senderId !== input.sender.uid) {
       void createNotification({
         recipientId: input.replyTo.senderId,
         actorId: input.sender.uid,
-        actorName: sanitizeCommunityUsername(input.sender.username, 'Member'),
+        actorName: safeSenderName,
         type: 'reply',
         title: 'New reply in community chat',
-        body: `${sanitizeCommunityUsername(input.sender.username, 'Someone')} replied: "${clip(input.text, 120)}"`,
+        body: `${safeSenderName} replied: "${clip(safeText, 120)}"`,
         targetPage: 'community',
         targetRef: safeRoom,
       }).catch(() => {});
@@ -611,6 +671,238 @@ export async function sendCommunityMessage(input: {
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `communityRooms/${safeRoom}/messages/${id}`);
   }
+}
+
+export function subscribeAllRoomStatuses(
+  onData: (statuses: CommunityRoomStatusRecord[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'communityRoomStatus'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<CommunityRoomStatusRecord, 'id'>) }))
+        .sort((a, b) => (b.lastMessageAtMs || 0) - (a.lastMessageAtMs || 0));
+      onData(list);
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+// =========================================================================
+// Direct Messages (1-to-1 Study Conversations)
+// =========================================================================
+
+export async function ensureDirectThread(
+  me: { uid: string; username: string; role: CommunityRole },
+  other: { uid: string; username: string; role: CommunityRole }
+): Promise<DirectThreadRecord> {
+  if (!me.uid || !other.uid || me.uid === other.uid) {
+    throw new Error('Cannot start a direct message with yourself.');
+  }
+  const threadId = makeDirectThreadId(me.uid, other.uid);
+  const [p0, p1] = [me.uid, other.uid].sort() as [string, string];
+  const meName = sanitizeCommunityUsername(me.username, 'CBC Learner');
+  const otherName = sanitizeCommunityUsername(other.username, 'Member');
+
+  // Prefer listing user's threads first to avoid get() error on non-existent docs
+  try {
+    const existingList = await getDocs(
+      query(
+        collection(db, 'directThreads'),
+        where('participants', 'array-contains', me.uid),
+        limit(50)
+      )
+    );
+    const found = existingList.docs.find((d) => d.id === threadId);
+    if (found) {
+      return { id: found.id, ...(found.data() as Omit<DirectThreadRecord, 'id'>) };
+    }
+  } catch {
+    // Fall through to create attempt
+  }
+
+  const nowMs = Math.floor(Date.now());
+  const payload = {
+    participants: [p0, p1] as [string, string],
+    participantInfo: {
+      [me.uid]: { username: meName, role: me.role },
+      [other.uid]: { username: otherName, role: other.role },
+    },
+    lastMessageText: '',
+    lastMessageSenderId: '',
+    lastMessageAtMs: 0,
+    lastReadAtMs: {
+      [me.uid]: nowMs,
+      [other.uid]: 0,
+    },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'directThreads', threadId), payload);
+    return {
+      id: threadId,
+      participants: payload.participants,
+      participantInfo: payload.participantInfo,
+      lastMessageText: '',
+      lastMessageSenderId: '',
+      lastMessageAtMs: 0,
+      lastReadAtMs: payload.lastReadAtMs,
+    };
+  } catch (error) {
+    // Handle concurrent creation by reading the newly created doc
+    try {
+      const snap = await getDoc(doc(db, 'directThreads', threadId));
+      if (snap.exists()) {
+        return { id: snap.id, ...(snap.data() as Omit<DirectThreadRecord, 'id'>) };
+      }
+    } catch {
+      // Fall through to structured error
+    }
+    handleFirestoreError(error, OperationType.CREATE, `directThreads/${threadId}`);
+  }
+}
+
+export function subscribeMyDirectThreads(
+  uid: string,
+  onData: (threads: DirectThreadRecord[]) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'directThreads'),
+    where('participants', 'array-contains', uid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<DirectThreadRecord, 'id'>) }))
+        .sort((a, b) => (b.lastMessageAtMs || 0) - (a.lastMessageAtMs || 0));
+      onData(list);
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+export function subscribeDirectMessages(
+  threadId: string,
+  onData: (messages: DirectMessageRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'directThreads', threadId, 'messages'),
+    orderBy('createdAt', 'desc'),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<DirectMessageRecord, 'id'>) }))
+        .reverse();
+      onData(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function sendDirectMessage(input: {
+  thread: DirectThreadRecord;
+  sender: { uid: string; username: string; role: CommunityRole };
+  recipientId: string;
+  text: string;
+}): Promise<string> {
+  const id = generateSafeId('dmsg');
+  const safeSenderName = sanitizeCommunityUsername(input.sender.username, 'CBC Learner');
+  const safeText = clip(input.text, 1500);
+  const excerpt = clip(safeText, 160);
+  const nowMs = Math.floor(Date.now());
+  try {
+    await setDoc(doc(db, 'directThreads', input.thread.id, 'messages', id), {
+      threadId: input.thread.id,
+      senderId: input.sender.uid,
+      senderName: safeSenderName,
+      senderRole: input.sender.role,
+      text: safeText,
+      edited: false,
+      deleted: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const nextRead = { ...(input.thread.lastReadAtMs || {}), [input.sender.uid]: nowMs };
+    const nextInfo = {
+      ...(input.thread.participantInfo || {}),
+      [input.sender.uid]: { username: safeSenderName, role: input.sender.role },
+    };
+    await updateDoc(doc(db, 'directThreads', input.thread.id), {
+      participantInfo: nextInfo,
+      lastMessageText: excerpt,
+      lastMessageSenderId: input.sender.uid,
+      lastMessageAtMs: nowMs,
+      lastReadAtMs: nextRead,
+      updatedAt: serverTimestamp(),
+    });
+    if (input.recipientId && input.recipientId !== input.sender.uid) {
+      void createNotification({
+        recipientId: input.recipientId,
+        actorId: input.sender.uid,
+        actorName: safeSenderName,
+        type: 'direct_message',
+        title: `Message from ${safeSenderName}`,
+        body: clip(safeText, 140),
+        targetPage: 'community',
+        targetRef: `dm:${input.thread.id}`,
+      }).catch(() => {});
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `directThreads/${input.thread.id}/messages/${id}`);
+  }
+}
+
+export async function markDirectThreadRead(thread: DirectThreadRecord, uid: string): Promise<void> {
+  const prevRead = thread.lastReadAtMs?.[uid] || 0;
+  const targetMs = Math.max(thread.lastMessageAtMs || 0, Math.floor(Date.now()));
+  if (thread.lastMessageAtMs <= prevRead && prevRead > 0) return;
+  try {
+    await updateDoc(doc(db, 'directThreads', thread.id), {
+      lastReadAtMs: { ...(thread.lastReadAtMs || {}), [uid]: targetMs },
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function editDirectMessage(
+  threadId: string,
+  messageId: string,
+  newText: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'directThreads', threadId, 'messages', messageId), {
+      text: clip(newText, 1500),
+      edited: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `directThreads/${threadId}/messages/${messageId}`);
+  }
+}
+
+export async function softDeleteDirectMessage(
+  threadId: string,
+  messageId: string
+): Promise<void> {
+  return deleteDirectMessage(threadId, messageId);
 }
 
 export async function editCommunityMessage(
@@ -629,20 +921,105 @@ export async function editCommunityMessage(
   }
 }
 
-export async function softDeleteCommunityMessage(
+export async function deleteCommunityMessage(
   roomId: string,
   messageId: string
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'communityRooms', roomId, 'messages', messageId), {
-      text: '[Message deleted]',
-      deleted: true,
-      edited: false,
-      updatedAt: serverTimestamp(),
-    });
+    await deleteDoc(doc(db, 'communityRooms', roomId, 'messages', messageId));
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `communityRooms/${roomId}/messages/${messageId}`);
+    handleFirestoreError(error, OperationType.DELETE, `communityRooms/${roomId}/messages/${messageId}`);
   }
+}
+
+export async function deleteDirectMessage(
+  threadId: string,
+  messageId: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'directThreads', threadId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `directThreads/${threadId}/messages/${messageId}`);
+  }
+}
+
+export async function clearRoomMessagesAdmin(roomId: string): Promise<number> {
+  const safeRoom = safeDocId(roomId, 'general');
+  let totalDeleted = 0;
+  try {
+    for (let round = 0; round < 10; round++) {
+      const snap = await getDocs(
+        query(collection(db, 'communityRooms', safeRoom, 'messages'), limit(200))
+      );
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+      totalDeleted += snap.size;
+      if (snap.size < 200) break;
+    }
+    // Clear compact room status so unread alerts reset everywhere
+    await deleteDoc(doc(db, 'communityRoomStatus', safeRoom)).catch(() => {});
+    return totalDeleted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `communityRooms/${safeRoom}/messages`);
+  }
+}
+
+export async function clearAllRoomsMessagesAdmin(roomIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(
+    new Set([...DEFAULT_COMMUNITY_ROOMS.map((r) => r.id), ...roomIds.filter(Boolean)])
+  );
+  let total = 0;
+  for (const roomId of uniqueIds) {
+    total += await clearRoomMessagesAdmin(roomId);
+  }
+  return total;
+}
+
+export async function clearDirectThreadMessagesAdmin(threadId: string): Promise<number> {
+  let totalDeleted = 0;
+  try {
+    for (let round = 0; round < 10; round++) {
+      const snap = await getDocs(
+        query(collection(db, 'directThreads', threadId, 'messages'), limit(200))
+      );
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+      totalDeleted += snap.size;
+      if (snap.size < 200) break;
+    }
+    await deleteDoc(doc(db, 'directThreads', threadId)).catch(() => {});
+    return totalDeleted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `directThreads/${threadId}/messages`);
+  }
+}
+
+export async function clearAllDirectMessagesAdmin(): Promise<number> {
+  let totalDeleted = 0;
+  try {
+    const threadsSnap = await getDocs(query(collection(db, 'directThreads'), limit(100)));
+    for (const threadDoc of threadsSnap.docs) {
+      totalDeleted += await clearDirectThreadMessagesAdmin(threadDoc.id);
+    }
+    return totalDeleted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'directThreads');
+  }
+}
+
+export async function softDeleteCommunityMessage(
+  roomId: string,
+  messageId: string
+): Promise<void> {
+  return deleteCommunityMessage(roomId, messageId);
 }
 
 export async function setTypingStatus(

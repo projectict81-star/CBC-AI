@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, Flag, Save, Search, Shield, User as UserIcon } from 'lucide-react';
+import { Award, Flag, MessageCircle, Save, Search, Shield, User as UserIcon } from 'lucide-react';
 import {
   listCommunityProfiles,
   submitCommunityReport,
@@ -10,9 +10,10 @@ import {
   computeLevelFromXP,
   DEFAULT_ACHIEVEMENTS,
   DEFAULT_NOTIFICATION_PREFS,
-  isValidHttpUrl,
+  isValidAvatarValue,
   type NotificationPrefs,
 } from '../../shared/communityTypes';
+import { AvatarUploadField } from '../AvatarUploadField';
 
 export function CommunityProfilesView({
   currentUid,
@@ -20,12 +21,14 @@ export function CommunityProfilesView({
   selectedProfile,
   onSelectProfile,
   onProfileUpdated,
+  onMessageUser,
 }: {
   currentUid: string | null;
   myProfile: CommunityProfileRecord | null;
   selectedProfile: CommunityProfileRecord | null;
   onSelectProfile: (p: CommunityProfileRecord | null) => void;
   onProfileUpdated: () => Promise<void>;
+  onMessageUser?: (p: CommunityProfileRecord) => void;
 }) {
   const [profiles, setProfiles] = useState<CommunityProfileRecord[]>([]);
   const [search, setSearch] = useState('');
@@ -38,6 +41,7 @@ export function CommunityProfilesView({
   // Edit state
   const [username, setUsername] = useState(myProfile?.username || '');
   const [photoURL, setPhotoURL] = useState(myProfile?.photoURL || '');
+  const [brokenAvatarUrls, setBrokenAvatarUrls] = useState<Record<string, boolean>>({});
   const [bio, setBio] = useState(myProfile?.bio || '');
   const [classLevel, setClassLevel] = useState(myProfile?.classLevel || '');
   const [interestsInput, setInterestsInput] = useState((myProfile?.interests || []).join(', '));
@@ -93,8 +97,9 @@ export function CommunityProfilesView({
     if (!currentUid) return;
     setError(null);
     setNotice(null);
-    if (!isValidHttpUrl(photoURL)) {
-      setError('Profile photo URL must start with https:// or http:// (or leave blank).');
+    const trimmedPhoto = photoURL.trim();
+    if (!isValidAvatarValue(trimmedPhoto)) {
+      setError('Please upload a valid JPG, PNG, WebP, or GIF photo from your device.');
       return;
     }
     setSaving(true);
@@ -232,16 +237,13 @@ export function CommunityProfilesView({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Profile Picture URL (optional https://)
-              </label>
-              <input
-                type="url"
-                maxLength={300}
+              <AvatarUploadField
                 value={photoURL}
-                onChange={(e) => setPhotoURL(e.target.value)}
-                placeholder="https://..."
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                displayName={username || myProfile.username}
+                onChange={(next) => setPhotoURL(next)}
+                disabled={saving}
+                label="Profile Photo (from your gallery or files)"
+                helperText="Pick a JPG, PNG, WebP, or GIF photo from your phone gallery or computer. Click Save Community Profile below to publish it."
               />
             </div>
             <div className="sm:col-span-2">
@@ -351,8 +353,15 @@ export function CommunityProfilesView({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="relative h-14 w-14 rounded-full bg-[#0b1d36] text-white overflow-hidden flex items-center justify-center text-lg font-bold shrink-0">
-                {activeCard.photoURL ? (
-                  <img src={activeCard.photoURL} alt="" className="h-full w-full object-cover" />
+                {activeCard.photoURL && !brokenAvatarUrls[activeCard.photoURL] ? (
+                  <img
+                    src={activeCard.photoURL}
+                    alt=""
+                    onError={() =>
+                      setBrokenAvatarUrls((prev) => ({ ...prev, [activeCard.photoURL!]: true }))
+                    }
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   activeCard.username.slice(0, 1).toUpperCase()
                 )}
@@ -379,6 +388,16 @@ export function CommunityProfilesView({
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {currentUid && activeCard.uid !== currentUid && onMessageUser && (
+                <button
+                  type="button"
+                  onClick={() => onMessageUser(activeCard)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold hover:bg-[#0a5236]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Message</span>
+                </button>
+              )}
               {currentUid && activeCard.uid !== currentUid && (
                 <button
                   type="button"
@@ -525,8 +544,15 @@ export function CommunityProfilesView({
               >
                 <div className="flex items-center gap-3">
                   <div className="relative h-10 w-10 rounded-full bg-[#0b1d36] text-white overflow-hidden flex items-center justify-center font-bold text-sm shrink-0">
-                    {p.photoURL ? (
-                      <img src={p.photoURL} alt="" className="h-full w-full object-cover" />
+                    {p.photoURL && !brokenAvatarUrls[p.photoURL] ? (
+                      <img
+                        src={p.photoURL}
+                        alt=""
+                        onError={() =>
+                          setBrokenAvatarUrls((prev) => ({ ...prev, [p.photoURL!]: true }))
+                        }
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       p.username.slice(0, 1).toUpperCase()
                     )}
@@ -548,13 +574,31 @@ export function CommunityProfilesView({
                 {p.bio && (
                   <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{p.bio}</p>
                 )}
-                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 dark:border-slate-800">
                   <span className="font-semibold text-[#0d6a45] dark:text-emerald-400 tabular-nums">
-                    {p.totalXP} XP
+                    {p.totalXP} XP · {p.badges.length} badge{p.badges.length === 1 ? '' : 's'}
                   </span>
-                  <span>
-                    {p.badges.length} badge{p.badges.length === 1 ? '' : 's'}
-                  </span>
+                  {currentUid && p.uid !== currentUid && onMessageUser ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMessageUser(p);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onMessageUser(p);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-[#0d6a45] dark:text-emerald-400 font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                    >
+                      <MessageCircle className="h-3 w-3" />
+                      <span>Message</span>
+                    </span>
+                  ) : null}
                 </div>
               </button>
             );

@@ -526,7 +526,7 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "username": { "type": "string", "minLength": 2, "maxLength": 48 },
-        "photoURL": { "type": "string", "maxLength": 300 },
+        "photoURL": { "type": "string", "maxLength": 24000 },
         "bio": { "type": "string", "maxLength": 280 },
         "role": { "type": "string", "enum": ["student", "teacher", "admin"] },
         "classLevel": { "type": "string", "maxLength": 20 },
@@ -578,7 +578,7 @@
         "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 48 },
         "senderRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
-        "senderPhotoURL": { "type": "string", "maxLength": 300 },
+        "senderPhotoURL": { "type": "string", "maxLength": 24000 },
         "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
         "replyToId": { "type": "string", "maxLength": 128 },
         "replyToName": { "type": "string", "maxLength": 48 },
@@ -672,7 +672,7 @@
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 48 },
         "authorRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
-        "authorPhotoURL": { "type": "string", "maxLength": 300 },
+        "authorPhotoURL": { "type": "string", "maxLength": 24000 },
         "postType": { "type": "string", "enum": ["achievement", "level_up", "discussion", "resource", "announcement"] },
         "title": { "type": "string", "minLength": 2, "maxLength": 120 },
         "body": { "type": "string", "minLength": 2, "maxLength": 1200 },
@@ -720,7 +720,7 @@
         "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorId": { "type": "string", "maxLength": 128 },
         "actorName": { "type": "string", "maxLength": 48 },
-        "type": { "type": "string", "enum": ["reply", "reaction", "achievement", "level_up", "leaderboard", "announcement", "moderation"] },
+        "type": { "type": "string", "enum": ["reply", "reaction", "direct_message", "achievement", "level_up", "leaderboard", "announcement", "moderation"] },
         "title": { "type": "string", "minLength": 2, "maxLength": 100 },
         "body": { "type": "string", "minLength": 2, "maxLength": 300 },
         "targetPage": { "type": "string", "maxLength": 40 },
@@ -745,6 +745,55 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["points", "dailyCaps", "totalDailyCap", "weeklyResetLabel", "leaderboardEnabled", "allowPublicProfiles", "guidelinesSummary", "updatedAt"]
+    },
+    "CommunityRoomStatus": {
+      "title": "CommunityRoomStatus",
+      "description": "Compact latest-message metadata per discussion room so all users receive unread alerts without fan-out writes.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastMessageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastMessageSenderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastMessageSenderName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "lastMessageExcerpt": { "type": "string", "maxLength": 140 },
+        "lastMessageAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "roomName", "lastMessageId", "lastMessageSenderId", "lastMessageSenderName", "lastMessageExcerpt", "lastMessageAtMs", "updatedAt"]
+    },
+    "DirectThread": {
+      "title": "DirectThread",
+      "description": "Private 1-to-1 study conversation between two verified community members.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string", "maxLength": 128 } },
+        "participantInfo": { "type": "object" },
+        "lastMessageText": { "type": "string", "maxLength": 160 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageAtMs": { "type": "integer" },
+        "lastReadAtMs": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participants", "participantInfo", "lastMessageText", "lastMessageSenderId", "lastMessageAtMs", "lastReadAtMs", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Single message inside a 1-to-1 direct conversation thread.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "senderRole": { "type": "string", "enum": ["student", "teacher", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "edited": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "senderId", "senderName", "senderRole", "text", "edited", "deleted", "createdAt", "updatedAt"]
     },
     "VoiceSession": {
       "title": "VoiceSession",
@@ -1070,6 +1119,18 @@
     "/communityConfig/{configId}": {
       "schema": { "$ref": "#/entities/CommunityConfig" },
       "description": "Admin-editable XP rules, daily caps, and leaderboard controls."
+    },
+    "/communityRoomStatus/{roomId}": {
+      "schema": { "$ref": "#/entities/CommunityRoomStatus" },
+      "description": "Latest message preview per public room for unread notifications."
+    },
+    "/directThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/DirectThread" },
+      "description": "Private 1-to-1 study conversation threads."
+    },
+    "/directThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Messages inside a 1-to-1 study conversation thread."
     },
     "/voiceSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/VoiceSession" },

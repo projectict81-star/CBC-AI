@@ -6,12 +6,17 @@ import {
   Megaphone,
   Save,
   ShieldBan,
+  Trash2,
   Unlock,
 } from 'lucide-react';
 import { useAuth } from '../../lib/authContext';
 import {
   adminSetUserSuspension,
+  clearAllDirectMessagesAdmin,
+  clearAllRoomsMessagesAdmin,
+  clearRoomMessagesAdmin,
   createActivityPost,
+  deleteCommunityMessage,
   flagXpTransactionAdmin,
   getCommunityConfig,
   listAllXpTransactionsAdmin,
@@ -20,7 +25,6 @@ import {
   listCommunityRooms,
   saveCommunityConfig,
   saveCommunityRoomAdmin,
-  softDeleteCommunityMessage,
   timestampToMs,
   updateCommunityReportAdmin,
   type CommunityProfileRecord,
@@ -55,6 +59,10 @@ export function CommunityAdminTab() {
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annPinned, setAnnPinned] = useState(true);
+
+  // Storage cleanup controls
+  const [confirmCleanup, setConfirmCleanup] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
 
   async function loadAll() {
     if (!isAdmin) return;
@@ -295,10 +303,10 @@ export function CommunityAdminTab() {
                       <button
                         type="button"
                         onClick={async () => {
-                          await softDeleteCommunityMessage(r.roomId!, r.targetId);
-                          await updateCommunityReportAdmin(r.id, 'resolved', 'Message removed.');
+                          await deleteCommunityMessage(r.roomId!, r.targetId);
+                          await updateCommunityReportAdmin(r.id, 'resolved', 'Message permanently deleted.');
                           await loadAll();
-                          setNotice('Reported message removed and marked resolved.');
+                          setNotice('Reported message permanently deleted and marked resolved.');
                         }}
                         className="px-2.5 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
                       >
@@ -339,53 +347,230 @@ export function CommunityAdminTab() {
         </div>
       )}
 
-      {/* Room Controls */}
+      {/* Room Controls & Storage Cleanup */}
       {subTab === 'rooms' && (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => void handleSyncRooms()}
-              className="px-3 py-1.5 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold"
-            >
-              Sync Default 9 Rooms to Firestore
-            </button>
+        <div className="space-y-4">
+          {/* Bulk Storage Cleanup Card */}
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#0b1d36] dark:text-white flex items-center gap-1.5">
+                  <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  <span>Chat Storage Cleanup</span>
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  Permanently clear messages from one room, all public rooms, or all direct chats to save storage space.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSyncRooms()}
+                  className="px-3 py-1.5 rounded-lg bg-[#0d6a45] text-white text-xs font-semibold hover:bg-[#0a5236]"
+                >
+                  Sync Default 9 Rooms
+                </button>
+                <button
+                  type="button"
+                  disabled={cleaning}
+                  onClick={() =>
+                    setConfirmCleanup(confirmCleanup === 'all_rooms' ? null : 'all_rooms')
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-100 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear All Public Chats</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={cleaning}
+                  onClick={() =>
+                    setConfirmCleanup(confirmCleanup === 'all_dms' ? null : 'all_dms')
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-100 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear All Direct Messages</span>
+                </button>
+              </div>
+            </div>
+
+            {confirmCleanup === 'all_rooms' && (
+              <div className="rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-red-800 dark:text-red-200 font-medium">
+                  Permanently delete ALL messages across every public discussion room? This cannot be undone.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cleaning}
+                    onClick={async () => {
+                      setCleaning(true);
+                      setError(null);
+                      setNotice(null);
+                      try {
+                        const count = await clearAllRoomsMessagesAdmin(rooms.map((r) => r.id));
+                        setConfirmCleanup(null);
+                        setNotice(
+                          `Cleared ${count} message${count === 1 ? '' : 's'} across all public discussion rooms.`
+                        );
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Failed to clear chats.');
+                      } finally {
+                        setCleaning(false);
+                      }
+                    }}
+                    className="px-3 py-1 rounded bg-red-600 text-white font-semibold hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {cleaning ? 'Clearing...' : 'Yes, Clear All Rooms'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCleanup(null)}
+                    className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {confirmCleanup === 'all_dms' && (
+              <div className="rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-red-800 dark:text-red-200 font-medium">
+                  Permanently delete ALL 1-to-1 direct message conversations and messages? This cannot be undone.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cleaning}
+                    onClick={async () => {
+                      setCleaning(true);
+                      setError(null);
+                      setNotice(null);
+                      try {
+                        const count = await clearAllDirectMessagesAdmin();
+                        setConfirmCleanup(null);
+                        setNotice(
+                          `Cleared ${count} direct message${count === 1 ? '' : 's'} and reset all threads.`
+                        );
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Failed to clear direct messages.');
+                      } finally {
+                        setCleaning(false);
+                      }
+                    }}
+                    className="px-3 py-1 rounded bg-red-600 text-white font-semibold hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {cleaning ? 'Clearing...' : 'Yes, Clear All DMs'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCleanup(null)}
+                    className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {rooms.map((room) => (
               <div
                 key={room.id}
-                className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between gap-3"
+                className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#0b1d36] dark:text-white truncate">
-                    {room.name}
-                  </p>
-                  <p className="text-xs text-slate-500 truncate">{room.description}</p>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#0b1d36] dark:text-white truncate">
+                      {room.name}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">{room.description}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={cleaning}
+                      onClick={() =>
+                        setConfirmCleanup(
+                          confirmCleanup === `room:${room.id}` ? null : `room:${room.id}`
+                        )
+                      }
+                      title={`Clear all messages in ${room.name}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-medium hover:bg-red-100 disabled:opacity-60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Clear</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await saveCommunityRoomAdmin({ ...room, isLocked: !room.isLocked });
+                        setRooms(await listCommunityRooms());
+                        setNotice(`${room.name} ${room.isLocked ? 'unlocked' : 'locked'}.`);
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium shrink-0 ${
+                        room.isLocked
+                          ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                          : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {room.isLocked ? (
+                        <>
+                          <Unlock className="h-3.5 w-3.5" /> Unlock
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5" /> Lock
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await saveCommunityRoomAdmin({ ...room, isLocked: !room.isLocked });
-                    setRooms(await listCommunityRooms());
-                    setNotice(`${room.name} ${room.isLocked ? 'unlocked' : 'locked'}.`);
-                  }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium shrink-0 ${
-                    room.isLocked
-                      ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  {room.isLocked ? (
-                    <>
-                      <Unlock className="h-3.5 w-3.5" /> Unlock
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="h-3.5 w-3.5" /> Lock
-                    </>
-                  )}
-                </button>
+
+                {confirmCleanup === `room:${room.id}` && (
+                  <div className="rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-red-800 dark:text-red-200 font-medium">
+                      Clear all messages in {room.name}?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={cleaning}
+                        onClick={async () => {
+                          setCleaning(true);
+                          setError(null);
+                          setNotice(null);
+                          try {
+                            const count = await clearRoomMessagesAdmin(room.id);
+                            setConfirmCleanup(null);
+                            setNotice(
+                              `Cleared ${count} message${count === 1 ? '' : 's'} from ${room.name}.`
+                            );
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Failed to clear room.'
+                            );
+                          } finally {
+                            setCleaning(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-red-600 text-white font-semibold hover:bg-red-700 disabled:opacity-60"
+                      >
+                        {cleaning ? 'Clearing...' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCleanup(null)}
+                        className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
